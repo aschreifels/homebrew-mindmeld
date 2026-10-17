@@ -9,11 +9,83 @@ on, all served over the Model Context Protocol (the official Go SDK, ADR 004).
 ## Usage
 
 ```bash
-mindmeld mcp [--kb PATH]
+mindmeld mcp [--adapter NAME] [--kb PATH]
 ```
 
+- `--adapter NAME` — bind capabilities, stamped manifest, and executor mappings
+  to this harness; omission uses `[install].adapter`. Native registrations always
+  pass the adapter explicitly, so both harnesses work without a config flip.
+  Caller `actor.harness` is metadata, not an override of this server binding.
 - `--kb PATH` — override the KB root for this run (flag beats `[kb].root`, same
   resolution every other organ's `--kb` flag uses)
+
+Old native registrations that invoke only `mindmeld mcp` remain unbound and use
+`[install].adapter`. Until `update` rewrites their arguments with `--adapter`,
+changing that default can make an old Claude registration start an OMP-bound
+process. Keep the old default through migration/rebinding, or explicitly repair
+the registration and restart its MCP process before changing defaults. Caller
+attribution does not override this binding; legacy attempt ownership stays Claude.
+
+### Executor mapping migration
+
+Nonempty strings or non-string values in obsolete `[execution.classes]` require
+explicit migration. MCP still initializes and exposes its tools and resources;
+otherwise-legal fresh `chunk.claim` and `chunk.declare` calls return
+`adapter_migration_required` without appending to the journal. This includes
+re-declarations, main-thread claims, and claims supplying their own executor.
+All-empty legacy string entries remain ordinary config drift and do not gate work.
+
+Recall, tickets, ritual operations, and existing chunk status remain available
+under their normal rules. Existing work can be reported, rerouted, or affirmed;
+these are not read-only operations, and their ordinary ownership, phase, revision,
+and evidence gates still apply. Rerouting does not admit a replacement attempt:
+its next claim remains blocked. A successful historical idempotent replay returns
+its original result rather than performing a fresh declaration. Existing unknown-run,
+revision, and idempotency-conflict precedence is preserved.
+Claim domain legality, including phase, blockers, declared chunks, ownership,
+readiness, and assignment rules, precedes migration refusal. Declaration phase
+legality also precedes the configuration gate; stamp/policy resolution remains later.
+
+Run `mindmeld update --config --dry-run`, then `mindmeld update --config`, repairing
+any refused keys by hand. Afterwards restart each harness's Mindmeld MCP server:
+configuration and executor mappings are captured at startup, not hot-reloaded.
+`init` and ordinary `update` still refuse adapter installation until this migration
+is complete. Unsupported adapter bindings and malformed configuration are not
+made valid by this partial-availability policy. Native harness delegation is
+independent; the refusal controls admission to Mindmeld's chunk ledger.
+
+### Cross-harness chunk handoff
+
+The server binding, not caller `actor.harness`, seals each attempt's `adapter`.
+Changing attribution or the configured default cannot transfer work. Legacy
+attempts without a recorded adapter use their claim-time manifest provenance;
+if that is also absent, they belong to `claude-code` by construction because
+they predate multi-adapter support. This interpretation never rewrites history.
+Bound `chunk.claim`, `chunk.reroute`, `chunk.declare`, and `chunk.affirm` refuse
+any foreign open attempt in the run as `chunk_conflict`. `chunk.report` applies
+the ownership check only to its target open attempt.
+
+Before moving work, have the old owner close its open attempts through the
+existing report/reroute flow. The receiving host can then claim/reroute using its
+own executor mappings and adapter-local worker/class pins, while closed class,
+executor, and adapter history stays intact. Handoffs preserve each adapter's pins
+within the current non-per-child stretch; closed foreign history does not choose
+the receiving host's worker or class. A `per_child_class: true` declaration clears
+all pins. If the persisted manifest fits its capability
+stamp, no redeclaration is needed. Otherwise the receiving server refuses with
+`manifest_exceeds_host`: once old attempts are closed, intentionally call
+`chunk.declare` with the same graph on that host, omitting `manifest` to select
+its stamp, then claim. Do not change `actor.harness`, erase history, or invent a
+handoff verb to bypass these checks.
+
+Chunk output distinguishes historical `manifest`/`manifest_source` from current
+`adapter`/`host_manifest`. An unavailable current stamp is not permission to
+reuse historical capabilities: for example, an old OMP live-steering declaration
+does not establish that the receiving Claude host supports live steering.
+On keyed replay, `adapter` and `host_manifest` still describe the live server
+binding; replayed manifest, specs, and attempt history remain original. A deleted
+current stamp yields an unavailable/null `host_manifest` without blocking replay;
+the engine never substitutes historical capabilities as the current host stamp.
 
 There are no subcommands. Once started, `mcp` serves stdio until the client disconnects
 or the process is signaled — the same shape any MCP host expects from a stdio server.
@@ -198,7 +270,7 @@ families — 21 tools in all:
   a proposed `assignment`, report how an open attempt closed, or reroute a chunk's
   execution request after a trigger fires, or record the user's decision that a stale
   chunk stays accepted. `chunk.declare`'s `manifest` is optional: omit it (or pass
-  `null`) and the engine declares the active adapter's stamped manifest
+  `null`) and the engine declares the bound adapter's stamped manifest
   (`adapters/<adapter>/manifest.json` in the KB), clamped to the run's capability
   ceiling — a run started without `delegation` gets a childless manifest. An explicit
   `manifest` must be a full manifest that only narrows the stamp; one that claims more
@@ -234,7 +306,7 @@ families — 21 tools in all:
   fill — no delegated class it lists at or above the offer's minimum and floor, and no
   main-thread rung the offer carries — is refused as `chunk_unassignable` before anything
   is journaled. The refusal names the class it would have pointed at and lists every class
-  the host can fill for that chunk, each with the executor `[execution.classes]` maps it
+  the host can fill for that chunk, each with the executor `[adapters.<name>.execution.classes]` maps it
   to (left off when unmapped), so the user picks a model that exists; the reroute is then
   re-issued with the pick as `target`. A `target` replaces the chunk's routing entry for
   that trigger for this reroute only. It is held to what an entry in the routing table is
@@ -278,18 +350,18 @@ families — 21 tools in all:
   already carry different classes, `children` turned false while one is still open,
   `classes` simply omitting a class an open delegated attempt is currently running,
   `durable` turned false while a delegated-durable attempt is open, a
-  `per_child_class`-false manifest whose one class differs from the class pinned under
-  the current `per_child_class`-false manifest, `main_thread`
+  `per_child_class`-false manifest whose one class differs from this adapter's class
+  pin in the current non-per-child stretch, `main_thread`
   turned false while a main-thread attempt is open, or `provided_tools`/
   `provided_context` dropping an entry an open attempt's own chunk requires), a claim
   that would exceed the manifest's `max_concurrency` — every open attempt counts
   toward that ceiling, main-thread included — or its inability to select a class per
-  child, or, when `per_child_class` is false, a claim whose class differs from the one
-  the first delegated attempt under that manifest pinned (declaring a per-child manifest
-  ends the pin), or whose recorded `executor` disagrees with an earlier delegated
-  attempt's own — one class and one recorded worker while the host cannot select per
-  child, and an empty `executor` on either side (recording off, or a host
-  that never named one) contradicts nothing) — alongside the existing
+  child, or, when `per_child_class` is false, a claim whose class differs from this
+  adapter's journal-first delegated class pin, or whose nonempty recorded `executor`
+  differs from its first nonempty executor pin in that stretch. Closed attempts and
+  handoffs preserve each adapter's pins; a `per_child_class: true` declaration clears
+  all pins. An empty `executor` on either side (recording off, or a host that never
+  named one) contradicts nothing) — alongside the existing
   `revision_conflict`/`gate_unsatisfied`/`run_unknown`/`internal`. `gate_unsatisfied`
   also covers `chunk.declare`-specific refusals the routing policy and the domain
   decide before a spec set is ever journaled: a `required_capabilities` name the
@@ -319,7 +391,8 @@ this same shape with an `error` field naming the kind — `revision_conflict |
 gate_unsatisfied | run_unknown | run_conflict | ambiguous_run |
 unsupported_definition | unsupported_capability | invalid_coordinate |
 archive_root_overlap | archive_destination_exists | archive_path_unsafe |
-idempotency_conflict | manifest_unavailable | manifest_exceeds_host | internal` —
+idempotency_conflict | manifest_unavailable | manifest_exceeds_host |
+adapter_migration_required | internal` —
 never a bare failed call that throws away the run's current state. A version
 refusal carries the supported list; a `run_conflict` carries the mismatched field
 names and the existing run's id; an `ambiguous_run` refusal comes from a

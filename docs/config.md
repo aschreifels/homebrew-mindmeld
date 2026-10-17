@@ -38,7 +38,7 @@ machine?** If yes, it's KB. If no, it's config.
 | **Scope** | one machine | one person, every machine |
 | **Synced** | no — deliberately machine-local | yes — git-committed with the mind |
 | **Shape** | scalars and paths | markdown and structure |
-| **Examples** | `kb.root`, `install.adapter`, `install.skills_dir`, `install.hooks`, `review.command`, `defaults.worktree_dir` | `templates/`, `skills/<skill>/overlays/`, tickets, patterns, voice |
+| **Examples** | `kb.root`, `install.adapter`, `adapters.claude-code.install.skills_dir`, `install.hooks`, `review.command`, `defaults.worktree_dir` | `templates/`, `skills/<skill>/overlays/`, tickets, patterns, voice |
 | **Reader** | the Go organs (`internal/config`) | the skills, at resolution time |
 
 Three corollaries settle the cases people actually hit:
@@ -182,21 +182,81 @@ whole section omitted) just means spawn-session skips the hand-off step.
 
 ## `[install]`
 
-The adapter seam: which host tooling `mindmeld init` and `mindmeld doctor`
-wire up, and how. `claude-code` is the only adapter v0 ships; the keys below
-override its auto-detection.
+The adapter seam: which host tooling `mindmeld init`, `mindmeld update`, and
+`mindmeld doctor` manage, and the default for an unbound command. Supported
+names are `claude-code` and `oh-my-pi`; an empty default selects `claude-code`,
+never autodetection. A targeted `--adapter` action does not change that default.
 
 | key | type | required | default | who reads it |
 | --- | --- | --- | --- | --- |
-| `adapter` | string | optional | `"claude-code"` | `bin/mindmeld init`/`doctor`, auto-detected from `~/.claude` when omitted |
-| `skills_dir` | path | optional | `""` | the adapter, to override where it installs skill symlinks |
-| `hooks` | enum: `auto` \| `print` \| `off` | optional | `"auto"` | the adapter's hook-wiring step — `auto` merges and backs up, `print` only shows the snippet, `off` skips it |
-| `mcp` | enum: `auto` \| `print` \| `off` | optional | `"auto"` | the adapter's mcp-registration step — `auto` registers the mindmeld control plane with the harness (asking first when a human is present), `print` emits the command to run by hand instead of writing anything, `off` skips registration entirely |
+| `adapter` | string | optional | `"claude-code"` | default harness for unbound CLI commands and MCP processes |
+| `adapters` | array of strings | optional | configured `adapter` (or `"claude-code"`) | `init`/`update`/`doctor`; managed install set, e.g. `["claude-code", "oh-my-pi"]`. Names must be supported and unique; an omitted or empty list uses the default harness |
+| `hooks` | enum: `auto` \| `print` \| `off` | optional | `"auto"` | shared install default; `auto` wires the native pulse hook/extension with backups; `print` emits manual instructions only; `off` skips wiring |
+| `mcp` | enum: `auto` \| `print` \| `off` | optional | `"auto"` | shared install default; `auto` registers an explicitly harness-bound stdio control plane (asking first when a human is present); `print` emits manual registration instructions only; `off` skips registration |
 
-Every key in this table is optional too — omitting `[install]` entirely just
-means the adapter auto-detects everything.
+Hooks and MCP have shared defaults; each harness may override them below.
+An omitted override inherits the shared value; an explicitly empty override
+requests `auto`. `print` and `off` do not remove previous wiring.
+Skills paths are always harness-specific: an omitted or empty `skills_dir`
+selects that harness's native directory, never another harness's path.
+`skills_dir` affects only skills, not hook, extension, or MCP configuration
+paths. Both harnesses share the same KB, journals, portable routing policy,
+and qmd semantic recall.
+For setup, see [Adapters](adapters.md).
+
+Per-adapter `skills_dir` overrides accept an absolute path or a leading `~/`,
+expanded against HOME only when the layout is used. The config file keeps the
+original portable value; init/update never write the expanded path back.
+Relative paths, including unexpanded shell-style `$HOME/...` strings, and
+paths resolving to HOME itself (including `~` and `~/`) are rejected before
+writes with a repair naming the per-adapter config key.
+
+The obsolete shared `install.skills_dir` remains usable only by the resolved
+configured default adapter until migration; adding a second managed adapter
+does not make it inherit that path. Doctor and update warn without requiring
+migration. Only `mindmeld update --config` moves the value to
+`adapters.<resolved install.adapter>.install.skills_dir`, after a backup.
+An omitted or empty `install.adapter` resolves to `claude-code`; the managed
+list and targeted `--adapter` flag never decide the destination. An explicit
+per-adapter value wins, including an empty value selecting the native default.
+The move preserves the value's inline comment and neighboring comments,
+leaves other adapters untouched, and is a no-op on subsequent runs.
+`--config --dry-run` previews the migration without writing config or backups.
+
+### `[adapters.claude-code.install]`
+
+Claude Code's skills location and optional overrides of shared hooks/MCP defaults.
+
+| key | type | required | default | who reads it |
+| --- | --- | --- | --- | --- |
+| `skills_dir` | path | optional | native Claude Code skills directory | Claude Code installer; empty selects its native skills location |
+| `hooks` | enum: `auto` \| `print` \| `off` | optional | inherit `install.hooks` | Claude Code installer; empty resolves to `auto` |
+| `mcp` | enum: `auto` \| `print` \| `off` | optional | inherit `install.mcp` | Claude Code installer; registers `mindmeld mcp --adapter claude-code` |
+
+### `[adapters.oh-my-pi.install]`
+
+Oh My Pi's skills location and optional overrides of shared hooks/MCP defaults.
+Defining this table does not add OMP to the managed set; set `install.adapters`
+to manage both harnesses.
+
+| key | type | required | default | who reads it |
+| --- | --- | --- | --- | --- |
+| `skills_dir` | path | optional | native Oh My Pi skills directory | Oh My Pi installer; empty selects its native skills location |
+| `hooks` | enum: `auto` \| `print` \| `off` | optional | inherit `install.hooks` | Oh My Pi installer; empty resolves to `auto` |
+| `mcp` | enum: `auto` \| `print` \| `off` | optional | inherit `install.mcp` | Oh My Pi installer; registers `mindmeld mcp --adapter oh-my-pi` |
+
+OMP's native MCP enablement remains authoritative. An effective
+`mcpServers.mindmeld.enabled = false` or `disabledServers` opt-out is preserved
+by `init` and `update`, even with `mcp = "auto"`; doctor warns that Mindmeld MCP
+tools are unavailable in that harness rather than failing the instance. Re-enable
+the server through OMP before asking Mindmeld to repair a stale registration.
+This does not change Claude's registration or remove existing pulse wiring.
 
 ## `[mining]`
+Transcript mining currently supports Claude Code only. Selecting `oh-my-pi` does
+not enable OMP session archive or transcript ingestion; these mining settings
+still describe the Claude archive/mining lane.
+
 
 Tuning knobs for the session-mining organ (`mindmeld mine`) — which sessions
 are worth mining, how strict the specificity bar is, and which extractor
@@ -374,15 +434,17 @@ lock note above; this section documents the verb's own knobs.
 
 ## Moved and removed keys
 
-A release now and then moves a key to a different table or stops reading it. A file
-that still sets the old spelling keeps parsing, but the value does nothing — so
-`mindmeld doctor` and `mindmeld update` both name each one and the exact edit. The only
-move so far is `[mining.recurrence] reindex_timeout`, which now lives at
-`[reindex] timeout`.
+A release now and then moves a key to a different table or stops reading it.
+`mindmeld doctor` and `mindmeld update` name each old key and its exact edit.
+`[mining.recurrence] reindex_timeout` now lives at `[reindex] timeout` and its
+old value is ignored. The shared `install.skills_dir` moves to the configured
+default harness's install table, while old `[execution.classes]` entries move
+to that harness's executor map; see the migration rules in those sections.
 
 `mindmeld update --config` makes the edit for you: it backs `mindmeld.toml` up beside
 itself as `mindmeld.toml.pre-mindmeld-<timestamp>`, rewrites only the moved or removed
-lines, and keeps your comments. It never adds a key you didn't set — a newer key's
+lines, and keeps comments except those inside a fully retired legacy executor
+table. It never adds a key you didn't set — a newer key's
 default stays in force, and `doctor` lists the ones your file leaves out as an
 informational line. A key written in a shape it can't safely rewrite, or a `mindmeld.toml`
 that isn't writable, is left for you to edit: `doctor` drops the `--config` clause from
@@ -485,35 +547,73 @@ fall-through to guessing.
 
 ## `[execution]`
 
-The machine-local half of chunk routing: what this box can actually fill a
-request with. The portable half — what caliber of worker a kind of chunk
-deserves — is a person's policy, true on every machine they work from, so it
-lives in the KB instead and is served resolved (defaults applied) at
-`mindmeld://policy/chunk-routing`, the same treatment
-`mindmeld://policy/code-docs` already gets. This table answers a different
-question: "what can this box fill a request with," which is a fact about the
-machine, not a preference that has to hold everywhere.
+Shared provenance policy for chunk routing. Portable routing policy — what
+caliber of worker a kind of chunk deserves — lives in the KB and is served at
+`mindmeld://policy/chunk-routing`. Machine-local executor mappings instead
+live under each harness's own `adapters.<name>.execution.classes` table.
 
 | key | type | required | default | who reads it |
 | --- | --- | --- | --- | --- |
 | `record_executor` | bool | optional | `true` | the chunk-execution organ, whether it records the concrete executor id on every attempt — the semantic class and outcome are retained either way, so this key governs only the opaque vendor id |
-| `classes.mechanical` | string | optional | `""` | the chunk-execution organ, this machine's executor for `mechanical`-class work |
-| `classes.balanced` | string | optional | `""` | the chunk-execution organ, this machine's executor for `balanced`-class work |
-| `classes.deep` | string | optional | `""` | the chunk-execution organ, this machine's executor for `deep`-class work |
 
-Every `[execution.classes]` value is OPAQUE to the engine — an
-adapter-addressed string stored and passed along, never parsed. An empty
-value means this box has no executor for that class; a class with no mapping
-still runs, delegated, at its advertised class on the host's default
-executor, recording a blank executor id — rather than silently sharing a
-mapped executor with another class. What to actually put in these three
-values is your installed adapter's own answer — see its
-`adapters/<adapter>/notes.md` for a worked mapping against that harness's
-real roster. `mindmeld doctor` carries the same answer to you: each unmapped
-class line ends in the entries to add, taken from the adapter (for
-`claude-code`, `mechanical = "haiku", balanced = "sonnet", deep = "opus"`),
-and points at `notes.md` for any class the adapter has no unambiguous
-suggestion for. See
+### `[adapters.claude-code.execution.classes]`
+
+Claude Code's machine-local executor map. An MCP process bound to Claude Code
+reads only this table, never the OMP table.
+
+| key | type | required | default | who reads it |
+| --- | --- | --- | --- | --- |
+| `mechanical` | string | optional | `""` | bound Claude Code chunk execution; executor for `mechanical` work |
+| `balanced` | string | optional | `""` | bound Claude Code chunk execution; executor for `balanced` work |
+| `deep` | string | optional | `""` | bound Claude Code chunk execution; executor for `deep` work |
+
+### `[adapters.oh-my-pi.execution.classes]`
+
+Oh My Pi's machine-local executor map. Values are native agent-definition
+names, not provider/model IDs; configure models in OMP agent frontmatter or
+`task.agentModelOverrides`. An OMP-bound process never reads Claude's map.
+
+| key | type | required | default | who reads it |
+| --- | --- | --- | --- | --- |
+| `mechanical` | string | optional | `""` | bound Oh My Pi chunk execution; native agent for `mechanical` work |
+| `balanced` | string | optional | `""` | bound Oh My Pi chunk execution; native agent for `balanced` work |
+| `deep` | string | optional | `""` | bound Oh My Pi chunk execution; native agent for `deep` work |
+
+Every executor value is OPAQUE to the engine: stored and passed along verbatim,
+never parsed or translated. Empty means this harness has no mapping for that
+class; the host's default executor can still run delegated work at its
+advertised class, recording a blank executor id. No unmapped class borrows
+another class's executor, and no harness borrows another harness's map.
+See `{kb.root}/adapters/<adapter>/notes.md` for that harness's vocabulary.
+`mindmeld doctor` suggests entries only when the adapter has an unambiguous
+answer and otherwise points at its notes.
+
+**Migrating old global mappings:** `[execution.classes]` is obsolete and is
+not a compatibility read path. Nonempty strings or non-string legacy values block
+fresh chunk claims and declarations, not MCP startup or unrelated tools. Empty
+legacy strings remain ordinary removable drift. See the
+[MCP admission boundary](commands/mcp.md#executor-mapping-migration).
+`mindmeld update --config` moves each old key through the centralized,
+comment-preserving drift rewrite to the table for the legacy `install.adapter`:
+`oh-my-pi` stays OMP, `claude-code` stays Claude, and an omitted/empty selector
+resolves to Claude. The managed install list does not decide who owns old
+executors. Existing destination keys win, including explicitly empty values;
+opaque source strings are otherwise preserved exactly. The file is backed up
+before a real rewrite, and installation uses the reloaded config in the same
+invocation. `--config --dry-run` previews that migrated config without writing.
+When the last obsolete class key is removed, its empty `[execution.classes]`
+table and comments inside it are removed too. Comments before that header,
+separated comment blocks introducing the next table, and unrelated execution
+settings are preserved. Unrecognized legacy keys such as `fast` are reported
+in sorted order and retained, with their table and comments, for manual review;
+they are never silently discarded or mapped to a guessed class. Repeated
+migrations leave those retained bytes and diagnostics unchanged.
+Unsupported or ambiguous adapter names, and source shapes the line-level
+rewriter cannot safely edit, are refused with a concrete manual repair; no
+executor is guessed or silently dropped. To repair manually, move each old
+key into `[adapters.<owning-harness>.execution.classes]` and remove its old
+global key, then rerun update. Restart each harness's Mindmeld MCP server after
+migration; existing processes retain their startup configuration. See
 [mindmeld doctor](commands/doctor.md#executor-class-mapping).
 
 Not read from this table, but resolved alongside it whenever `doctor` diagnoses a
@@ -643,6 +743,39 @@ A few things hold regardless of instance:
 - **Scaffolding is additive-idempotent.** Existing directories and files are
   left untouched; only what's missing gets filled in. Re-running `init`
   against an already-scaffolded KB is a no-op walk.
+
+## What init touches (oh-my-pi adapter)
+
+`agentDir` is the native OMP agent directory resolved from the environment/profile
+described in [Adapters](adapters.md#oh-my-pi), defaulting to `~/.omp/agent`.
+Besides the shared config and KB scaffold, the adapter writes:
+
+```
+{agentDir}/skills/{spawn-session,wrap-session,kb-ticket,voice-distill,pr-review,mine-review}
+{agentDir}/hooks/kb-pulse.sh
+{agentDir}/extensions/mindmeld/index.ts
+{agentDir}/extensions/mindmeld/mindmeld.json
+{agentDir}/mcp.json
+{agentDir}/mindmeld-backups/<surface>/
+```
+
+Skills, the shared pulse script, and the extension are linked to the engine (or
+copied with `--copy`). Native extension discovery loads `index.ts`; generated
+`mindmeld.json` supplies `hookPath`, `kbRoot`, and `mindmeldCommand`. The extension
+runs the shared script on session start/switch. `hooks = "auto"` installs this
+wiring; `print` supplies manual instructions and `off` skips wiring. Neither
+removes previous wiring. The pulse script is installed in all modes.
+
+`mcp = "auto"` additively merges `mcpServers.mindmeld` in global `mcp.json`,
+preserving other keys. Existing files are backed up with their own permissions;
+invalid JSON is refused rather than partially rewritten. `print` supplies manual
+registration instructions without changing the file; `off` skips it. Backups
+live under `mindmeld-backups`, outside discovery roots, and are not automatically
+deleted. `skills_dir` changes only the skills destination.
+
+OMP natively reads `AGENTS.md` and its `@path` includes: no `CLAUDE.md` shim is
+generated or required. `doctor` checks native instructions, skills, pulse script,
+extension/config, and MCP registration, not Claude's settings.
 
 ## What init touches (claude-code adapter)
 

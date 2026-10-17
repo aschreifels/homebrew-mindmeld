@@ -16,9 +16,11 @@ questions again; `update` doesn't.
 ## Usage
 
 ```bash
-mindmeld init [--defaults] [--copy] [--no-hook] [--no-mcp] [--dry-run] [--kb PATH] [--kb-remote URL]
+mindmeld init [--adapter NAME] [--defaults] [--copy] [--no-hook] [--no-mcp] [--dry-run] [--kb PATH] [--kb-remote URL]
 ```
 
+- `--adapter NAME` — install one harness without changing `[install].adapter`;
+  omitted installs every `[install].adapters` entry (or the default when unset)
 - `--defaults` — accept every default without prompting
 - `--copy` — copy instead of symlink
 - `--no-hook` — skip wiring the SessionStart hook
@@ -33,6 +35,17 @@ mindmeld init [--defaults] [--copy] [--no-hook] [--no-mcp] [--dry-run] [--kb PAT
 
 Nine steps, in order, each reported as its own `✓`/`−`/`✗ [step] message` lines:
 
+Before preflight, init resolves every selected adapter implementation, effective
+install settings, and native layout. Unsupported selections, invalid OMP profile
+environments, relative or HOME-root skills overrides, and required executor migration emit
+actionable `[install]` failures before configuration, KB, dependency-install, or
+native-harness writes. Already-reported failures do not print a second error box.
+A custom skills path cannot bypass native profile validation.
+Skills overrides belong in `[adapters.<name>.install].skills_dir`; use an absolute
+path or one beginning with `~/`, but never HOME itself (`~` or `~/`). Legacy
+`[install].skills_dir` applies only to the configured default adapter until
+`mindmeld update --config` moves it to that adapter's table.
+
 | Step | What it writes | Idempotent how |
 |---|---|---|
 | preflight | nothing on its own — offers to install missing `git`/`rg`/`yq`/`qmd`/Obsidian via brew | re-checks presence; already-installed deps just report OK |
@@ -43,22 +56,27 @@ Nine steps, in order, each reported as its own `✓`/`−`/`✗ [step] message` 
 | docs | `{kb.root}/docs/mindmeld/*.md` — the guide, stamped into your KB | re-stamps only pages that changed; a page you edited (no marker) is never touched — see [mindmeld docs](docs.md) |
 | hot | `{kb.root}/wiki/_hot.md` | regenerates in place; declining the prompt just defers to the first session's hook run |
 | index | registers the KB-root qmd collection plus the `candidates`/`patterns` scoped collections | `qmd collection add` treats "already exists" as OK, not an error |
-| install | symlinks (or copies, with `--copy`) the six session skills and the pulse hook into `~/.claude/`, wires the `SessionStart` hook, and — only when `{kb.root}/AGENTS.md` already exists — generates `{kb.root}/CLAUDE.md` as a two-line shim (`@AGENTS.md`), since this harness hard-codes that filename. Last inside this step: registers the `mindmeld mcp` control plane with the harness (see below) | every write is preceded by an existence check; a collision is backed up, never overwritten; the shim is skipped, never forced, when its target is missing |
+| install | installs the six shared skills and pulse script for each selected adapter, wires its native pulse lifecycle, and registers `mindmeld mcp --adapter <name>`. Claude alone generates a `CLAUDE.md` shim when `AGENTS.md` exists; OMP reads `AGENTS.md` and its includes natively | collisions are backed up; native configuration is merged; instruction ownership is preserved and retained KB stamps converge under the shared policy |
 
-Registering the control plane rewrites `~/.claude.json`, a file `init` doesn't own — so
+Registering the control plane may rewrite a selected harness's registration file (`~/.claude.json`
+or OMP's `{agentDir}/mcp.json`), which `init` does not own — so
 under `[install].mcp = "auto"` (the default) it asks first, whenever a human is at the
 keyboard: `--defaults` never constructs a prompter at all, the same as every other
 prompt this command asks, so a scripted `init --defaults` registers without a pause.
 `--no-mcp` and `[install].mcp = "print"` skip the prompt entirely and print the command
 to run by hand instead; `[install].mcp = "off"` skips registration altogether.
+An explicitly disabled OMP registration is left byte-identical with a warning,
+even under `auto` or `print`; re-enable it through OMP when desired.
 
-Full host-path surface, every path `init` may touch and nothing outside it:
-[What init touches](../config.md#what-init-touches-claude-code-adapter).
+Full host-path surfaces: [Claude Code](../config.md#what-init-touches-claude-code-adapter)
+and [Oh My Pi](../config.md#what-init-touches-oh-my-pi-adapter). The unbound CLI
+default is `claude-code` unless `[install].adapter` says otherwise. Configure
+`[install].adapters` to keep both installed; see [Adapters](../adapters.md).
 
 ## Output
 
 A collision — something already sitting at a path `init` needs — is never overwritten in
-place. It's relocated to `~/.claude/mindmeld-backups/<surface>/` and reported as a `−`
+place. It's relocated to that harness's `mindmeld-backups/<surface>/` and reported as a `−`
 line; when anything was actually displaced, the closing block names it and where it went,
 and a clean install stays quiet instead.
 
@@ -76,7 +94,8 @@ names two next steps: `mindmeld doctor`, then `mindmeld docs getting-started`.
 ## Config it reads
 
 `[kb]` (root, owner, remote_url), `[defaults]` (branch_prefix, base_branch), `[install]`
-(adapter, skills_dir, hooks, mcp), `[mining.recurrence]` (the scoped-collection names) — see
+(adapter, adapters, hooks, mcp), `[adapters.<name>.install]` (skills_dir, hooks, mcp),
+and `[mining.recurrence]` (the scoped-collection names) — see
 [config.md#kb](../config.md#kb), [config.md#defaults](../config.md#defaults),
 [config.md#install](../config.md#install), [config.md#mining](../config.md#mining).
 

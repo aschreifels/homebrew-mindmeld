@@ -40,6 +40,21 @@ and templates current, not the brew step alone. If you're working from a
 source checkout instead, `init` wires it up the same way, just without the
 tap.
 
+### Choose your harness
+
+The default is `claude-code`, not autodetection. Keep `[install].adapter` as the
+default for unbound CLI calls and set `adapters = ["claude-code", "oh-my-pi"]`
+in that table to manage both. `init` and `update` without `--adapter` install all
+configured harnesses; `--adapter oh-my-pi` targets OMP without changing the default.
+Use `[adapters.<name>.install]` for harness-specific install overrides and
+`[adapters.<name>.execution.classes]` for independent executor mappings. OMP values
+are native agent names, with models configured in OMP, not provider/model IDs.
+Run `mindmeld update --config` to migrate legacy global class mappings to the
+default adapter, then configure the other mapping separately. Restart/reload OMP
+and inspect `/mcp` and `/skill:spawn-session`. See [Adapters](adapters.md) for the
+complete coexistence setup and semantic recall surface. Claude-only transcript
+mining does not prevent OMP from using shared KB semantic recall through Mindmeld.
+
 ## What `init` just did
 
 `init` is one pass, and every step is idempotent — re-running it on an
@@ -57,9 +72,9 @@ already-set-up machine is a no-op walk:
   scoped collections the mining lane queries — `candidates/` and
   `patterns/` — both excluded from default recall so they don't duplicate
   hits the KB-root collection already returns
-- symlinked the session skills and the pulse hook into your harness's
-  skills/hooks dirs, and added one `SessionStart` hook entry to its settings
-  (backing the file up first)
+- installed the six shared skills and pulse script into the selected harness's
+  native directories, then wired Claude's `SessionStart` hook or OMP's native
+  pulse extension (with backups), and registered the `mindmeld mcp` server
 
 The closing block ends with `Next: mindmeld doctor`, then `Then: mindmeld
 docs getting-started` — which is how you got here if you followed it. `doctor`
@@ -88,14 +103,14 @@ command.
 
 When the session opens, the pulse hook has already injected your KB's
 digest — open work and recent activity — before you type anything. Run
-`/spawn-session <feature> [TICKET] [--draft] …` (or in plain words, "spawn
-a session for <thing>"). You'll see a feature branch cut, a ticket resolved
+`/spawn-session <feature> [TICKET] [--draft] …` (OMP: `/skill:spawn-session …`),
+or ask in plain words to spawn a session for the feature. You'll see a feature branch cut, a ticket resolved
 or drafted, and a plan dossier built under `_plan/`. Then it pauses: chat
 gets a digest of what's being built, a chunk map table, and any open
 questions for you to answer before execution starts — the dossier itself
 is canonical, chat is just the summary. Work through the session as
-normal, then run `/wrap-session` to close it down: safety checks, ticket
-finalization, and worktree cleanup.
+normal, then run `/wrap-session` (OMP: `/skill:wrap-session`) to close it down:
+safety checks, ticket finalization, and worktree cleanup.
 
 See [spawn-session](rituals/spawn-session.md) and
 [wrap-session](rituals/wrap-session.md) for the full shape of each.

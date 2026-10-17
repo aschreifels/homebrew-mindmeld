@@ -1,5 +1,23 @@
 # internal/chunk
 
+## Adapter-bound attempt ownership
+
+MCP supplies a server-bound `Command.Adapter` independently of `actor.harness`.
+`Fold` preserves an attempt's explicit adapter or derives it from the manifest
+provenance in force at its opening event. Missing evidence remains missing in
+the journal; `attemptAdapter` interprets it as the leaf `AdapterClaudeCode`
+identity because unattributed attempts predate multi-adapter support. Neither
+current configuration nor caller attribution participates in that interpretation.
+
+`checkChunkOpenAdapters` rejects foreign open work anywhere in a bound run for
+claim, reroute, declare, and affirm. Report checks only its target open attempt.
+An unbound direct-domain command retains generic semantics. Closed adapter,
+executor, and class history is immutable. Current host capabilities are checked
+against the receiving stamp, not borrowed from a historical declaration.
+See [the MCP guide](../commands/mcp.md#cross-harness-chunk-handoff) for the
+user-facing handoff procedure and response metadata.
+
+
 ## What it is
 
 `internal/chunk` is the domain behind durable chunk scheduling — pure, in-memory logic
@@ -283,26 +301,37 @@ across the whole manifest, not whether any one chunk's own dependencies are sati
 chunk can appear in the ready set and still be refused at the moment of claim once the
 manifest's concurrency ceiling is already spent.
 
-While the manifest cannot select per child, its delegated attempts share one class and one
-worker, and `chunk.claim` enforces both beyond `CapacityReason`. The class is derived state
-(`ChunkState.SharedClass`) that `Fold` maintains in journal order, never inferred from
-timestamps: when `Manifest.PerChildClass` is false, the first delegated attempt opened pins the
-class (and the chunk that opened it), and every later delegated claim must resolve to it,
-whatever manifest is current and whether or not executors are recorded; a main-thread attempt
-never pins. A `chunk-declared` that stays `per_child_class` false keeps the pin; one with
-`per_child_class` true clears it, ending the stretch, and the first `per_child_class`-false
-declare after that begins a new, unpinned one — so a run that used several classes under a
-per-child host can be resumed by a host that cannot select per child, at any one class. The
-refusal names the pinned class and the chunk that pinned it. `chunk.declare` refuses the same thing earlier: while a class is pinned, a manifest with
-`per_child_class` false whose sole class differs from it is a `chunk_conflict`, while
-turning `per_child_class` on stays legal. Beyond the class, a claim's resolved
-`Assignment.Executor`, when non-empty, must match every earlier delegated attempt's own
-non-empty `Assignment.Executor` recorded anywhere in the run's ledger — closed attempts included, not just the currently
-open ones, since the guarantee covers the shared class's one worker for the run's whole
-lifetime. This runs against the executor AFTER `[execution.classes]`'s own fill and after
-`record_executor`'s own blanking have both already applied — with `record_executor` off,
-neither side of the comparison is ever non-empty, so nothing is recorded and nothing
-contradicts; the guarantee covers what is recorded, never what a class mapping merely
+While the manifest cannot select per child, `chunk.claim` enforces an adapter-local
+shared class and recorded worker beyond `CapacityReason`. `ChunkState.SharedClasses`
+holds one pin per adapter in journal order, never timestamp order. For each adapter,
+the first delegated attempt opened under `Manifest.PerChildClass` false pins its
+class and the chunk that opened it; its first nonempty `Assignment.Executor` pins
+the recorded worker. Later delegated claims by that adapter must match its class
+and, when nonempty, executor pins. Main-thread attempts never pin either.
+
+Closed attempts and host handoffs preserve every adapter's own pins throughout the
+current non-per-child stretch. Closed foreign history does not choose the receiving
+adapter's class or worker, but returning to an adapter restores its existing pins.
+Missing legacy adapter evidence is interpreted with `attemptAdapter` as described
+above; an unbound direct-domain command compares all pins. A `chunk-declared` that
+stays `per_child_class` false preserves them; a `per_child_class` true declaration
+clears all pins and ends the stretch. Attempts under a per-child manifest do not
+pin, and returning to `per_child_class` false begins a new, unpinned stretch.
+A new non-per-child stretch can choose a new executor even when earlier
+per-child attempts used several different recorded executors.
+
+`chunk.declare` checks the class pin earlier: while the current manifest is
+`per_child_class` false, a new children-enabled, `per_child_class`-false manifest
+whose sole class differs from this adapter's pin is a `chunk_conflict` (all pins
+for an unbound domain command). Turning `per_child_class` on stays legal. The
+class refusal names the pinned class and the chunk that pinned it.
+
+The executor comparison runs AFTER the bound adapter's
+`[adapters.<name>.execution.classes]` fill and `record_executor` blanking. An empty
+executor on either side contradicts nothing; a later first nonempty executor can
+fill an empty pin. Turning recording off leaves earlier pins intact but supplies
+no nonempty executor to compare. This guarantee covers what is recorded in the
+current stretch, never a ledger-global worker lifetime or what a mapping merely
 would have filled in.
 
 ### The attempt ledger is append-only; a re-declare respects what already ran
@@ -329,9 +358,10 @@ the same accounting `CapacityReason` uses), `per_child_class` turned false while
 delegated attempts already carry more than one class between them, `children` turned false
 while any delegated attempt is still open, a `Manifest.Classes` list that simply omits the
 class an open delegated attempt is currently running, `durable` turned false while a
-delegated-durable attempt is still open, a `per_child_class`-false manifest whose sole class
-differs from the class the current per_child_class-false stretch pinned (closed attempts
-included; a per-child manifest clears the pin), a `Manifest.ProvidedTools`/`Manifest.ProvidedContext` entry dropped that an open
+delegated-durable attempt is still open, a children-enabled, `per_child_class`-false
+manifest whose sole class differs from this adapter's class pin in the current
+non-per-child stretch (closed attempts and handoffs included; a per-child manifest
+clears all pins), a `Manifest.ProvidedTools`/`Manifest.ProvidedContext` entry dropped that an open
 attempt's own chunk requires (the same set `Resolve` checks a `Request` against at claim
 time, re-checked here for what is already running rather than what a new claim proposes),
 or the manifest no longer satisfying a capability (`Request.RequiredCapabilities`) an open
@@ -558,7 +588,7 @@ drift from what a later claim would allow. A `contract-question` with no explici
 never refused this way; it returns to the main thread unconditionally.
 
 The refusal lists every class the host can fill for that chunk (`chunk.FillableTargets`, which
-leaves out a class below the chunk's floor), each with the executor `[execution.classes]` maps
+leaves out a class below the chunk's floor), each with the executor `[adapters.<name>.execution.classes]` maps
 it to — the mcp layer knows the mapping and the domain does not — so the user picks a model
 that exists. The reroute is then re-issued with `target`, an explicit `RoutingTarget` that
 replaces the routing-table entry for that one reroute (`chunk.RerouteTo`, the same code the
@@ -715,4 +745,4 @@ project filter matching nothing, is a legitimate empty aggregate, not a not-foun
 - [mindmeld mcp](../commands/mcp.md) — the five chunk verbs' wire shape and refusal kinds
 - [Concepts](../concepts.md#executor-classes-and-routing) — the portable vocabulary and
   where routing policy lives
-- [Configuration](../config.md#execution) — the machine-local `[execution.classes]` table
+- [Configuration](../config.md#execution) — the machine-local `[adapters.<name>.execution.classes]` tables

@@ -22,6 +22,7 @@ frontmatter comment above. Until the migration chunk that flips it lands, runnin
 
 | Module | Doc | Also covers |
 |---|---|---|
+| `internal/adapters` | `adapters.md` | |
 | `internal/chunk` | `chunk.md` | |
 | `internal/codedocs` | `codedocs.md` | |
 | `internal/hot` | `hot.md` | |

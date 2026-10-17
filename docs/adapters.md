@@ -19,7 +19,7 @@ a doc, a directory the engine ships and the release tarball stages. Inside it:
   than welded into it. Each fact in the file is followed by the question it poses to
   whoever writes the next adapter — the file is a template as much as a record. A skill
   points at it by a KB path, not a checkout-relative one: `init`/`update` stamp the
-  *active* adapter's `notes.md` to `{kb.root}/adapters/<adapter>/notes.md` (marker-guarded,
+  configured adapters' `notes.md` to `{kb.root}/adapters/<adapter>/notes.md` (marker-guarded,
   the same posture as the guide — see [Your KB, directory by
   directory](kb-layout.md#root-files)), so a driver reading the skill can
   actually open the file the pointer names instead of reaching into a checkout it may not
@@ -32,10 +32,10 @@ a doc, a directory the engine ships and the release tarball stages. Inside it:
   ceiling, and `mindmeld doctor` reads the same file to diagnose the host against the
   resolved KB routing policy before a session starts. It is a fact about the harness, so
   it ships with the adapter rather than being composed by hand from `notes.md` prose.
-- **A worked `[execution.classes]` mapping, in `notes.md`.** The engine treats the
-  `mechanical`/`balanced`/`deep` values in `mindmeld.toml` as opaque strings — it copies
-  them onto assignments and never interprets them — so what to put there for this
-  harness's real model roster is the adapter's answer, written down in its `notes.md`.
+- **Executor guidance in `notes.md`.** The engine treats
+  `mechanical`/`balanced`/`deep` values in `mindmeld.toml` as opaque strings.
+  Notes explain selector semantics and give a mapping where meaningful;
+  OMP agent/model configuration is explicitly machine-local.
   The table itself is machine-local config, not adapter content; see
   [Configuration](config.md#execution).
 - **`slash-command.md`** (or whatever install-time content the harness needs) — instructions
@@ -45,97 +45,168 @@ a doc, a directory the engine ships and the release tarball stages. Inside it:
   find it.
 - **The install step** — the actual code in `internal/initrun` and `internal/host` that
   places skills, wires hooks, and bridges instruction files for that harness. See
-  [Configuration](config.md#what-init-touches-claude-code-adapter) for the exact host-path
-  surface the shipped adapter writes to.
-- **Registration** — pointing the harness at the `mindmeld mcp` control plane. Unlike the
-  three items above, this one is expressed as a code contract, `host.Adapter`, rather than
-  a directory convention: `Name`, `RegistrationSurface`, `RegistrationHint`,
-  `ReadRegistration`, `WriteRegistration`. `internal/host` states what registration *is*
-  (the same command, `{command} mcp`, addressable as a stdio server under every harness);
+  [Configuration](config.md#install) for the exact host-path
+  surfaces each shipped adapter writes to.
+- **Layout and capabilities** — `host.Adapter.Layout` resolves native paths,
+  pulse kind, instruction style, transcript support, and any environment error
+  from the adapter's captured root. Installer targets retain these facts without
+  mutating dependencies; doctor uses the same facts instead of guessing from a name.
+
+- **Registration** — pointing the harness at the `mindmeld mcp` control plane,
+  expressed through `host.Adapter`: `Name`, `RegistrationSurface`,
+  `RegistrationHint`, `ReadRegistration`, and `WriteRegistration`.
+  `internal/host` states what registration *is*
+  (the same command, `{command} mcp --adapter <name>`, addressable as a stdio server under every harness);
   the adapter states *where and how* one harness stores it. `initrun` and `doctor` both
   derive `want` through the one shared `host.MCPRegistrationFor`, so a doctor computing it
   differently from the installer — and reporting drift that isn't real — can't happen by
-  construction. See [Configuration](config.md#what-init-touches-claude-code-adapter) for
-  the `~/.claude.json` surface the shipped adapter registers against, and
-  `adapters/claude-code/notes.md` for why that surface, not `settings.json` or the harness
-  CLI, is the one the adapter writes to.
+  construction. See [Configuration](config.md#install) for both registration
+  surfaces and each configured adapter's stamped `notes.md` for native details.
 
-**The KB stamp.** `init` and `update` stamp the *active* adapter's `notes.md` and
-`manifest.json` into `{kb.root}/adapters/<adapter>/`, marker-guarded: engine-owned and
-refreshed in place while the marker survives, left alone once a reader strips it, and
-pruned when a different adapter becomes the active one. `manifest.json` carries the
-marker as top-level `mindmeld_managed`, `mindmeld_version`, and `mindmeld_source` members,
-since JSON has no frontmatter. Skills and `doctor` read the stamped copies, never the
-checkout.
+**The KB stamp.** `init` and `update` retain `notes.md` and `manifest.json` for
+managed adapters, the resolved default, the explicit target, and adapters with an
+installed native registration. Existing disabled registrations count; a denylist
+without an entry does not. Every retained engine-managed copy is refreshed while
+its marker survives, even when that adapter's native wiring is not selected.
+Marker-stripped user copies are left alone. Uncertain native registration presence
+warns and preserves existing stamps rather than guessing they are unused. A marked
+copy with no retention criterion is pruned. Targeting one harness scopes native
+installation, not the shared KB stamp convergence.
+`manifest.json` carries top-level `mindmeld_managed`, `mindmeld_version`, and
+`mindmeld_source` members, since JSON has no frontmatter. Skills and `doctor` read
+the stamped copies, never the checkout.
 
 The gate that keeps harness names out of the content ring never scans `adapters/` — by
 construction, naming a harness there is the job, not a defect.
 
-## Only one ships
+## Supported adapters
 
-Be plain about it: `claude-code` is the only adapter mindmeld ships today. This page's
-job isn't to pretend at a generality the code doesn't have — it's to make the boundary
-between "harness-neutral core" and "harness-specific adapter" something you can point at
-and check, so that adding a second adapter is a contributor path rather than a refactor
-of the whole engine.
+Mindmeld ships `claude-code` and `oh-my-pi`. `[install].adapter` is the default for
+unbound CLI calls; omitting it selects `claude-code`, never autodetection.
+`[install].adapters` lists the managed installations; omitting that list manages
+only the default. Both can remain installed, with independent native registrations
+bound to `mindmeld mcp --adapter claude-code` and `mindmeld mcp --adapter oh-my-pi`.
+The binding selects executor mappings and capability checks, not the caller's
+`actor.harness` label. Rituals, tickets, recall, and chunk routing remain shared
+engine mechanics, not competing harness implementations.
 
-## What adding a second adapter takes
+### Oh My Pi
 
-Six concrete things:
+Oh My Pi reads `AGENTS.md` and expands its native `@path` includes, including
+`@OWNER.md` and `@docs/mindmeld/kb-schema.md`. It needs no generated `CLAUDE.md`
+shim. The adapter's extension bridges session start/switch to the existing
+`hooks/kb-pulse.sh`, rather than duplicating pulse generation.
 
-1. **A directory.** `adapters/<adapter-name>/`, following the shape above.
-2. **An entry in the adapter registry.** `host`'s `adapterConstructors` table is the one
-   place "is this adapter supported" gets decided — `host.ResolveAdapter` is a lookup in
-   it, and both `init`'s install step and `doctor`'s health check read that, on purpose,
-   so there's exactly one answer to the question instead of two hand-kept copies that
-   can drift. A new adapter name has to be registered there or it stays invisible to
-   both.
-3. **An install branch.** `initrun`'s adapter step resolves the name through
-   `host.ResolveAdapter` and then always runs `installClaudeCodeAdapter`; a name that
-   doesn't resolve is not skipped but fails the run
-   (`initrun: unsupported [install] adapter`), with a repair line listing the supported
-   names. A second adapter needs its own installer, selected by name at that call instead of the unconditional one.
-4. **A `host.Adapter` implementation, registered as that entry's constructor.** This is
-   registration only — the fourth thing an adapter owns, above — and it's deliberately
-   scoped narrower than item 3: skills, hooks, and the instruction shim stay
-   harness-hardcoded inside `installClaudeCodeAdapter` until MIN-66 generalizes the rest
-   of the install step. A second adapter gets a working `mindmeld mcp` registration
-   without waiting on that generalization, but nothing else for free.
-5. **A `manifest.json`, stamped like `notes.md`.** The shipped `adapters/<name>/manifest.json`
-   is what the engine and `doctor` read after the stamp step copies it into the KB.
-   `chunk.declare` parses the stamped copy strictly (an unknown key is refused) and uses
-   it as both the default manifest and the ceiling an explicit one may only narrow. An
-   adapter without one can't run chunks — `chunk.declare` refuses `manifest_unavailable`
-   — and a missing file is a warning at install time. Fill in its `classes` truthfully —
-   they are what routing refuses or accepts against — and document the
-   `[execution.classes]` mapping for your roster in `notes.md`.
-6. **Answers to the questions `adapters/claude-code/notes.md` poses.** Each fact in that
-   file — how this harness's worktree-leasing and diff panel behave, how it resolves an
-   installed skill back to its source checkout, whether it reads a neutral instructions
-   filename or hard-codes its own, and where it stores an MCP registration — is followed
-   by the question a second adapter has to answer for its own harness. Some answers will
-   be "same as claude-code"; some won't be, and the file is written so that difference
-   gets recorded rather than silently inherited.
+The global agent directory defaults to `~/.omp/agent`. `PI_CONFIG_DIR` changes
+the config root; `PI_CODING_AGENT_DIR` is an absolute agent-directory override.
+A named `OMP_PROFILE` (or fallback `PI_PROFILE`) selects
+`~/.omp/profiles/<name>/agent` and takes precedence over the explicit agent-directory
+override. Run installation and Oh My Pi with the same environment/profile.
+`[adapters.oh-my-pi.install].skills_dir` changes only the skills destination, not MCP or extension
+configuration. See [Configuration](config.md#what-init-touches-oh-my-pi-adapter).
 
-## The open question this doesn't solve
+Oh My Pi supports concurrent task delegation, executor classes, and live worker
+messages; its manifest does not declare durable workers. `[adapters.oh-my-pi.execution.classes]`
+values must be native **agent-definition names**, not provider/model IDs. Configure
+their models in agent frontmatter or OMP's `task.agentModelOverrides`; Mindmeld
+does not guess models or rewrite Claude mappings. See the stamped adapter notes at
+`{kb.root}/adapters/oh-my-pi/notes.md` for the class-to-agent mapping.
 
-The KB's own instruction file, `AGENTS.md`, is a short file of includes — `@OWNER.md` and
-`@docs/mindmeld/kb-schema.md` — resolved by whatever `@`-include mechanism the harness
-supports. Claude Code has one, so the claude-code adapter never has to do anything beyond
-generate the `CLAUDE.md` shim that points at it.
+**Transcript mining is still Claude-only, not recall.** `mindmeld mine` archives
+and ingests Claude Code transcripts; OMP sessions are not mining input. Both
+harnesses can still search the same semantic KB through Mindmeld MCP.
 
-A harness with no `@`-include mechanism doesn't have that option — its adapter would need
-to inline the include targets into a single file instead. That's deliberately left as a
-question for whoever writes the second adapter, not designed here against a harness that
-doesn't exist yet. Designing it now, with only one real harness to check assumptions
-against, is how the first harness's quirks end up baked into something wearing a neutral
-name.
+## Keeping both harnesses installed
+
+For a new instance, preseed your config before `mindmeld init`. For an existing
+instance, keep your default and add the managed list and separate class tables:
+
+```toml
+[install]
+adapter = "claude-code"
+adapters = ["claude-code", "oh-my-pi"]
+
+[adapters.claude-code.execution.classes]
+mechanical = "haiku"
+balanced = "sonnet"
+deep = "opus"
+
+[adapters.oh-my-pi.execution.classes]
+mechanical = "sonic"
+balanced = "task"
+deep = "mindmeld-deep"
+```
+
+The OMP example requires a user-owned `mindmeld-deep` agent and deliberate native
+model configuration; see its stamped notes. It is not a provider/model ID.
+Shared `[install]` `hooks` and `mcp` values remain defaults. Optional
+`[adapters.claude-code.install]` and `[adapters.oh-my-pi.install]` tables override
+them independently and own each harness's `skills_dir`. A legacy
+`[install].skills_dir` applies only to the configured default until
+`mindmeld update --config` migrates it; explicit per-adapter values win.
+`[execution].record_executor` remains global. KB routing policy selects portable
+classes, never harness model IDs.
+
+Legacy `[execution.classes]` is no longer read. Run `mindmeld update --config` to
+migrate it into the current/default adapter's class table. Existing destination
+values, including explicit empty values, take precedence; unsafe source shapes
+or an ambiguous/unsupported default require manual repair. Configure the other
+adapter separately, then restart each harness's Mindmeld MCP server. Pending
+migration blocks fresh chunk claims and declarations, not the rest of MCP;
+see [the admission boundary](commands/mcp.md#executor-mapping-migration) and
+[Configuration](config.md#execution).
+
+Run `mindmeld update --dry-run`, then `mindmeld update`: omission installs every
+configured adapter. `mindmeld init --adapter oh-my-pi` or
+`mindmeld update --adapter oh-my-pi` targets just OMP without changing the default.
+Other configured stamps and native installations remain intact. Restart/reload
+OMP, inspect `/mcp` for `mindmeld`, and invoke `/skill:spawn-session` or
+`/skill:wrap-session`. `mindmeld doctor` checks the configured installations;
+`mindmeld doctor --adapter oh-my-pi` targets one. Removing a harness's native
+wiring is an explicit user action, not a side effect of refreshing another.
+
+An OMP MCP server explicitly disabled through its native controls stays disabled
+across `init`, `update`, and dry-runs, including under `mcp = "auto"`. Mindmeld
+leaves its registration byte-identical and warns that MCP tools are unavailable
+in that harness. Re-enable it through OMP when desired; a subsequent update can
+repair command or binding drift. Claude's registration remains independent.
+
+### Safe chunk handoff
+
+Both harnesses share the engine's ownership and capability-handoff rules. See
+[Cross-harness chunk handoff](commands/mcp.md#cross-harness-chunk-handoff) for the
+canonical procedure and historical-versus-current capability boundary.
+
+## Semantic recall and QMD
+
+OMP needs only the Mindmeld MCP registration for supported KB recall:
+`recall.query` and `recall.pattern` delegate to QMD's semantic hybrid `qmd query`,
+not merely text grep. The KB, collections, and routing policy are shared across
+harnesses. QMD also has its own separate native MCP server and bundled `qmd` skill
+(`qmd skills list` lists it); neither is automatically installed by this adapter
+or required as a second OMP registration. Install those only if you independently
+want QMD's direct surface.
+
+Some shared skills still contain direct QMD prose. That is not a requirement to
+install another MCP server or replace Mindmeld's supported recall tools. Keep KB
+index mutations on `mindmeld reindex`, which owns the engine's shared index lock.
+The missing OMP transcript-ingestion source does not disable semantic KB recall.
+
+## Adding another adapter
+
+Add a versioned `adapters/<name>/` directory with factual `notes.md` and a truthful
+`manifest.json`, add its leaf identity and host constructor, and register its
+installer in the adapter-specific initrun implementation. Supply native layout
+and capability facts for the shared installer and doctor, rather than inheriting
+another harness's assumptions. The constructor/name tables are checked together
+at startup; a missing installer or invalid selected layout fails before init writes.
+
 
 ## Related
 
 - [Concepts](concepts.md#harness-adapters) — where the adapter ring sits among the
   others, and why the install is the source of truth.
 - [Configuration](config.md#install) — the `[install]` table an adapter reads, and the
-  full host-path surface the shipped adapter writes to.
+  full host-path surfaces the shipped adapters write to.
 - [Troubleshooting](troubleshooting.md) — the doctor lines that report adapter and
   instruction-file drift.

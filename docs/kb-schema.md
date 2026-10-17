@@ -36,7 +36,7 @@ output/                 Transient query results and reports (gitignored)
 
 tickets/                KB-native tickets, one sub-dir per project ({project}/{HANDLE}_{slug}.md)
 docs/                   Engine-stamped guide (mindmeld docs install); mindmeld-managed, not articles (machine-local, gitignored)
-adapters/{name}/notes.md  Active adapter's stamped notes.md; mindmeld-managed, not an article (machine-local, gitignored)
+adapters/{name}/notes.md  Each configured adapter's stamped notes; mindmeld-managed, not an article (machine-local, gitignored)
 templates/              User-editable output templates the skills resolve FIRST
   ticket.md             (kb-ticket create) — packaged skill references are the fallback
   pattern.md            (wrap-session pattern sweep)

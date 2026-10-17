@@ -8,26 +8,23 @@ you can act on rather than a silent gap you find later.
 ## Usage
 
 ```bash
-mindmeld doctor
+mindmeld doctor [--adapter NAME]
 ```
 
-No flags beyond the global `--plain`. On a real terminal (no `--plain`, `NO_COLOR`
-unset) `doctor` runs as an interactive TUI; anywhere else — a pipe, CI, `--plain` — it
-prints the same lines as plain text, one per check.
+`--adapter NAME` targets one supported harness without changing the default.
+Omission checks all `[install].adapters`, or the default when that list is absent.
+On a real terminal (no `--plain`, `NO_COLOR` unset) `doctor` runs as an interactive
+TUI; anywhere else — a pipe, CI, `--plain` — it prints plain text, one line per check.
 
 ## What it does
 
-Walks a fixed sequence of checks, each reported as `✓`/`−`/`✗ [doctor] message`: config
-parses, any `mindmeld.toml` key a release has moved or removed is called out, the KB
-root exists, required deps are present (`git`, `rg`, `yq`, `qmd`), which `[install]` adapter is active and the instruction-file layout at the KB root, every
-adapter skill's and the pulse hook's ownership, the instance ring's presence, the
-`settings.json` SessionStart hook is wired, the qmd collections are registered, the
-guide copy in your KB is current, the active adapter's machine-readable capability
-manifest is current and what it says about this host before a session starts, the
-session archive is swept, how each portable executor class in `[execution.classes]`
-resolves, build identity, checkout freshness, Obsidian presence (informational), and
-the served MCP surface plus whether the configured adapter's harness is actually
-registered against it. Several of these deserve their own explanation.
+Shared config, KB, dependency, QMD collection, guide, archive, and served-MCP
+checks run once as `✓`/`−`/`✗ [doctor] message`. Each selected harness then gets
+its own instruction layout, skill/hook ownership, native pulse wiring, stamped
+notes/manifest, executor mapping, and adapter-bound native MCP registration checks.
+Every harness-local line uses `[doctor/<name>]`, for example `[doctor/oh-my-pi]`.
+Build identity, checkout freshness, and Obsidian presence remain shared information.
+No harness switch is required to inspect both.
 
 ### Which command a repair names
 
@@ -42,12 +39,27 @@ since a legacy `spawn.toml` or a `MINDMELD_KB` override is an initialized instan
 | not yet | `run 'mindmeld init'` |
 
 "Anything `update` performs" is most of the walk: the instruction-file shim, the skills
-and the pulse hook, the `settings.json` hook, the qmd collections, the guide, the adapter
-notes and manifest, the seed-tracked templates, and the MCP registration. Every line in
-one walk quotes the same command, so the summary at the end collapses them to one repair.
-What stays outside that rule is spelled out where it applies below: a skill or hook
-installed as a real path, a hook the config says not to wire, an unsupported adapter, a
-pre-split `CLAUDE.md`, and a missing config or KB root, which only `init` can create.
+and pulse wiring (Claude settings or OMP extension/config), the qmd collections, the guide, the adapter
+notes and manifest, the seed-tracked templates, and the MCP registration. Harness-local
+repairs for a targeted adapter outside `[install].adapters` name
+`mindmeld update --adapter <name>`; add that adapter to `[install].adapters` to include
+it in ordinary updates. What stays outside the reinstall rule is spelled out where
+it applies below: a skill or hook installed as a real path, a hook the config says
+not to wire, an unsupported adapter, a pre-split `CLAUDE.md`, and a missing config or
+KB root, which only `init` can create.
+
+If any selected harness has an invalid layout, an ordinary update cannot reinstall
+any of them. The repair lists **every** broken harness in selection order and reuses
+each layout's own repair: a config-key error names that key, while an invalid native
+profile names the environment variables that select it. For example:
+`repair the selected adapter layouts (oh-my-pi: fix PI_CONFIG_DIR, PI_CODING_AGENT_DIR, OMP_PROFILE, or PI_PROFILE to select a valid Oh My Pi agent directory), then run 'mindmeld update'; alternatively, run 'mindmeld update --adapter claude-code'`.
+The targeted alternative is offered only for a healthy target and a valid selection.
+An unhealthy target instead names its own prerequisite along with every other blocker.
+Targeting a healthy adapter does not silently repair or re-enable a broken one.
+
+When legacy executor mappings require migration, the repair uses
+`mindmeld update --config`; before the first installation, it then names
+`mindmeld init`. Targeted repairs retain `--adapter <name>` on both commands.
 
 ### Config
 
@@ -63,35 +75,52 @@ information rather than an error:
 With neither a file nor `MINDMELD_KB`, or a file that doesn't parse, the line is the error
 `config missing or does not parse (<path>)`, repaired by `mindmeld init`.
 
+Moved config keys are warning-level drift with a hand-edit or
+`mindmeld update --config` repair. The retired `[install].skills_dir` key names
+its destination under `[adapters.<default>.install].skills_dir`; until migration,
+it applies only to the resolved default adapter, not every managed harness.
+An explicit destination wins. Unrecognized keys under `[execution.classes]`
+are retained and warned about for manual review; they are not guessed into an
+executor mapping or an adapter and do not block installation.
+
 ### Adapter and instruction-file layout
 
 Two lines, both deferring to the same predicates `init` uses rather than re-deriving
 either — a hand-kept second copy of "which adapters exist" is how this repo already lost
 a skill from the health check once.
 
-The first names the active `[install]` adapter and whether it's supported: `claude-code`
-is the only one that is, today (see [Adapters](../adapters.md)), so anything else is an
-error — a typo'd adapter name means the entire install step was skipped and nothing got
-wired, which must not read as a clean walk.
+Each selected adapter is checked independently: `claude-code` and `oh-my-pi` are
+supported; the unbound default is `claude-code` unless explicitly configured.
+Unsupported configured or targeted names are errors, not autodetection requests.
+Selection failures identify `[install].adapter`, `[install].adapters`, or
+`--adapter`, with the unsupported name appearing once in the diagnostic. They
+remain shared `[doctor]` errors because no valid harness target was selected;
+the remaining shared checks still run.
 
-The second, printed only once the KB root itself has validated, classifies the
-instruction-file layout at that root — whether the KB's harness-neutral `AGENTS.md` and
-its harness-specific `CLAUDE.md` shim are both present, one without the other, present
-but hand-authored, or absent entirely. Five states, one line each:
+The instruction-file layout is classified for each checked harness. OMP
+reports `AGENTS.md present (native instructions and @includes)` and does not
+require or warn about a missing `CLAUDE.md` shim. A legacy Claude-only KB needs
+the migration below before OMP can read its neutral instructions.
+The following shim states apply specifically to Claude Code:
 
 | Line | Meaning | Repair |
 |---|---|---|
-| `✓ [doctor] AGENTS.md present, CLAUDE.md shim materialized` | the healthy state — the shim's body is exactly `@AGENTS.md` | — |
-| `− [doctor] AGENTS.md present, CLAUDE.md shim missing — run 'mindmeld update'` | the neutral file exists but the adapter hasn't generated the shim on this machine yet | `mindmeld update` |
-| `− [doctor] CLAUDE.md is not the generated shim — left alone` | `CLAUDE.md` exists with a body that isn't the generated shim — either you replaced it on purpose, or it couldn't be read; either way there's nothing to repair | none |
-| `− [doctor] legacy CLAUDE.md at the KB root, no AGENTS.md — follow 'Migrating a pre-split KB' in <kb>/docs/mindmeld/troubleshooting.md` | a KB scaffolded before the neutral file existed — it still works under this harness, it's just lost portability | the written migration, a few manual edits — see [Troubleshooting](../troubleshooting.md#migrating-a-pre-split-kb) |
-| `✗ [doctor] no instruction file at the KB root — run 'mindmeld update'` | neither file exists | `mindmeld update` |
+| `✓ [doctor/claude-code] AGENTS.md present, CLAUDE.md shim materialized` | the healthy state — the shim's body is exactly `@AGENTS.md` | — |
+| `− [doctor/claude-code] AGENTS.md present, CLAUDE.md shim missing — run 'mindmeld update'` | the neutral file exists but the adapter hasn't generated the shim on this machine yet | `mindmeld update` |
+| `− [doctor/claude-code] CLAUDE.md is not the generated shim — left alone` | `CLAUDE.md` exists with a body that isn't the generated shim — either you replaced it on purpose, or it couldn't be read; either way there's nothing to repair | none |
+| `− [doctor/claude-code] legacy CLAUDE.md at the KB root, no AGENTS.md — follow 'Migrating a pre-split KB' in <kb>/docs/mindmeld/troubleshooting.md` | a KB scaffolded before the neutral file existed — it still works under this harness, it's just lost portability | the written migration, a few manual edits — see [Troubleshooting](../troubleshooting.md#migrating-a-pre-split-kb) |
+| `✗ [doctor/claude-code] no instruction file at the KB root — run 'mindmeld update'` | neither file exists | `mindmeld update` |
 
 The legacy line names the stamped copy of the troubleshooting page by absolute path when
 it's on disk; a KB that predates the guide stamp gets `in the troubleshooting guide`
-instead, since a path the reader can't open helps nobody. An unsupported adapter ends in
-`set [install].adapter in mindmeld.toml to a supported adapter` rather than a command —
-reinstalling can't fix a name that resolves to nothing.
+instead, since a path the reader can't open helps nobody. Unsupported selection
+repairs name the actual source: set `[install].adapter` to a supported harness,
+set `[install].adapters` to supported distinct names, or pass a supported
+`--adapter`. Reinstalling cannot repair an invalid selection. Invalid selected
+native layouts report their own key or environment repair rather than falling back
+to another harness's paths. Relative skills directories and HOME itself are rejected;
+their repair names `[adapters.<name>.install].skills_dir`, allows an absolute path
+or a path beginning with `~/`, and explicitly excludes HOME itself.
 
 Full symptom/cause/fix writeup, including the migration: [Troubleshooting](../troubleshooting.md).
 
@@ -110,19 +139,28 @@ Each adapter skill (`spawn-session`, `wrap-session`, `kb-ticket`, `voice-distill
 The real-path repair carries the `--copy` alternative because a plain `update` re-links a
 copy install into a symlink one — the repair for a foreign writer, not for a posture you
 chose. The line reads `… installed as a real path, not linked to the checkout — run
-'mindmeld update' (or 'mindmeld update --copy' for a copy install)`. Before the first
-install every one of these says `mindmeld init` instead.
+'mindmeld update' (or 'mindmeld update --copy' for a copy install)`. Targeted
+and migration commands retain their `--adapter` and `--config` flags in the
+copy alternative, including targeted commands offered to avoid layout blockers.
+Before the first install the same alternative uses `mindmeld init --copy`.
 
-### Settings hook
+### Pulse wiring
 
-Whether the `SessionStart` hook entry is in `~/.claude/settings.json` follows
-`[install].hooks`, because the config decides whether mindmeld was ever going to write it:
+For `oh-my-pi`, doctor checks `extensions/mindmeld/index.ts` and its sibling
+`mindmeld.json` under the active native agent directory. Healthy lines read
+`Oh My Pi pulse extension linked to checkout` and `Oh My Pi pulse config current`.
+Missing/dangling extension or missing/stale config is an error in `auto`, a warning
+in `print`/`off`; print-mode repairs are manual instructions from `mindmeld update`.
+Neither opt-out mode removes previously installed wiring.
+
+For `claude-code`, the `SessionStart` entry in `~/.claude/settings.json` follows
+`[install].hooks`, because config decides whether mindmeld was meant to write it:
 
 | `[install].hooks` | Line | Severity | Repair |
 |---|---|---|---|
-| `auto` (or unset) | `✗ [doctor] settings.json SessionStart hook not wired — run 'mindmeld update'` | error | `mindmeld update` |
-| `print` | `− [doctor] settings.json SessionStart hook not wired — wire the SessionStart hook by hand — 'mindmeld update' prints the snippet in print mode` | warn | paste the snippet |
-| `off` | `− [doctor] settings.json SessionStart hook not wired` | warn | none — the configured state |
+| `auto` (or unset) | `✗ [doctor/claude-code] settings.json SessionStart hook not wired — run 'mindmeld update'` | error | `mindmeld update` |
+| `print` | `− [doctor/claude-code] settings.json SessionStart hook not wired — wire the SessionStart hook by hand — 'mindmeld update' prints the snippet in print mode` | warn | paste the snippet |
+| `off` | `− [doctor/claude-code] settings.json SessionStart hook not wired` | warn | none — the configured state |
 
 The same split as the MCP registration below: an opt-out you configured must not turn the
 machine red.
@@ -249,7 +287,7 @@ rest lexical. Nothing prints at all when `defaults.dossier_dir` isn't configured
 
 ### Adapter manifest and host diagnostics
 
-The active adapter ships a machine-readable capability manifest beside its notes —
+Each configured adapter ships a machine-readable capability manifest beside its notes —
 `adapters/<adapter>/manifest.json`, stamped into `{kb.root}/adapters/<adapter>/` the
 same marker-guarded way notes.md is (current, stale, missing, or locally modified —
 the same four states [Adapter and instruction-file layout](#adapter-and-instruction-file-layout)
@@ -260,7 +298,7 @@ diagnoses what it says about this host, before a session ever declares a chunk g
 
 Three diagnostics, each reading the resolved KB routing policy
 (`policy/chunk-routing.md`, or the engine defaults when nothing is configured) and
-`[execution.classes]` alongside the manifest:
+`[adapters.<name>.execution.classes]` alongside that adapter's manifest:
 
 - **Policy class coverage.** For every class a routing rule targets (`class:`) or
   floors (`min:`), one line naming whether the manifest's own `classes` list actually
@@ -281,7 +319,7 @@ Three diagnostics, each reading the resolved KB routing policy
   every delegated chunk actually runs as the one class its `classes` list names,
   whatever class its own request preferred — `Manifest.Validate` requires exactly one
   class in this state, so there is no ambiguity about which. One warn line, naming that
-  class and its `[execution.classes]` mapping when one exists — a cost decision, not a
+  class and its `[adapters.<name>.execution.classes]` mapping when one exists — a cost decision, not a
   fault, the same severity the existing per-class collapse below already uses. Silent
   when the manifest can't delegate at all (`children: false`), or when it CAN select a
   class per child — there is nothing to collapse in either case.
@@ -303,41 +341,37 @@ be wrong.
 
 ### Executor class mapping
 
-One line per portable chunk class (`mechanical`, `balanced`, `deep`), classifying
-`mindmeld.toml`'s `[execution.classes]` table itself — not merely tested for presence.
-The state this check exists to catch is the one a presence test calls healthy: three
-classes all pointing at the same executor resolves without a single error, every
-request gets an assignment, and cheap work quietly runs at the expensive tier every
-time.
+One line per portable class (`mechanical`, `balanced`, `deep`) per checked adapter
+classifies `[adapters.<name>.execution.classes]`, not merely its presence. Different
+harnesses may map the same portable class to entirely different native executors.
 
 | State | Meaning | Severity |
 |---|---|---|
-| mapped | a distinct entry in `[execution.classes]` for this class | OK |
-| collapsed | mapped, but sharing its executor with another class — named in the line, alongside every class it shares with. A cost decision, not a fault. | warn, repair: `edit [execution.classes] in mindmeld.toml` |
-| unmapped | no entry for this class — still runs delegated at that class on the host's default executor, recording a blank executor id | warn, repair: the entries to add |
+| mapped | a distinct entry in that adapter's class table | OK |
+| collapsed | multiple classes share the executor; a deliberate cost decision, not a fault | warn; edit `[adapters.<name>.execution.classes]` |
+| unmapped | delegated execution uses the host default, recording a blank executor ID | warn; add entries to that adapter's table |
 
-A machine with no `[execution.classes]` table at all — the default, fresh off `mindmeld
-init` — reads as every class unmapped, never as an error. Read-only, like every check
-here: there is nothing this check writes, and the fix for either state is a hand-edit to
-`mindmeld.toml`, never something `doctor` performs itself.
+A fresh install with no class mappings reports unmapped classes, never an error.
+Legacy `[execution.classes]` entries with nonempty strings or non-string values
+instead produce a migration error and skip misleading unmapped-default reporting.
+Fresh chunk claims and declarations are blocked, but MCP initialization, unrelated
+tools, and existing-work recovery remain available under their normal gates.
+`mindmeld update --config` migrates supported shapes, preserving existing destination
+values, including explicit empty ones. Restart each harness's Mindmeld MCP server
+after migration; its configuration is a startup snapshot. All-empty legacy string
+entries do not block work or ordinary init/update; they remain config drift that
+`mindmeld update --config` removes. Unsafe source shapes or ambiguous/unsupported
+adapter defaults require manual repair. See the
+[MCP admission boundary](mcp.md#executor-mapping-migration).
 
-The unmapped repair is authored by the active adapter, because executor strings are
-opaque to the engine and `doctor` never names a model itself. For `claude-code` a machine
-with nothing mapped gets, on each of the three lines:
+Repairs name the exact adapter table. Claude suggestions are `haiku`, `sonnet`,
+and `opus` when they do not collapse existing mappings. OMP has no manufactured
+class defaults: map native agent-definition names and configure their models via
+agent frontmatter or `task.agentModelOverrides`, not provider/model IDs in
+Mindmeld. `[execution].record_executor` stays global. See the worked setups in
+[Adapters](../adapters.md) and [Configuration](../config.md#execution).
 
-```text
-− [doctor] executor class mechanical unmapped — runs delegated on the host's default executor, recording a blank executor — add to [execution.classes] in mindmeld.toml: mechanical = "haiku", balanced = "sonnet", deep = "opus"
-```
-
-A suggestion is left out when its executor is already mapped to a different class, since
-adding it would collapse the two. The classes left without a usable suggestion are named
-at the end — `add to [execution.classes] in mindmeld.toml: deep = "opus"; see your
-adapter's notes.md for balanced` — and when none has one the repair is `map
-[execution.classes] in mindmeld.toml — see your adapter's notes.md`. All the unmapped
-lines of one walk share one repair, so the summary prints it once. The worked example
-lives in [config.md#execution](../config.md#execution).
-
-This check alone cannot tell you whether the active `[install]` adapter could actually
+This check alone cannot tell you whether the checked adapter can actually
 *fill* a mapped class — that's a question about the adapter's own declared
 capabilities, not about `mindmeld.toml`'s opaque string table, so a mapped or collapsed
 line here is silent on it. [Adapter manifest and host diagnostics](#adapter-manifest-and-host-diagnostics)
@@ -349,10 +383,10 @@ not-yet-declared chunk will be satisfiable — that remains a per-session fact o
 
 ### MCP surface and registration
 
-The last two lines of the walk cover two independent facts about the control plane.
+The walk covers two independent facts about the control plane.
 
-The first names the served `mindmeld mcp` surface from pure data — no server started, no
-network:
+The shared check, before the harness-local blocks, names the served `mindmeld mcp`
+surface from pure data — no server started, no network:
 
 ```text
 ✓ [doctor] mcp: 21 tools, 12 resources, spawn-session v1 (deprecated, resume-only) + spawn-session v2 + wrap-session v1 (deprecated, resume-only) + wrap-session v2 (deprecated, resume-only) + wrap-session v3, protocol 2026-07-28…2024-11-05
@@ -364,28 +398,30 @@ warn or error branch here — there's nothing installed yet to classify a served
 against, so this is always OK; that comparison lands once the thin MCP-adapter skills
 ship, and this line is the seam it hangs off.
 
-The second is registration: whether the configured adapter's harness actually points at
-this plane, classified the same way skill ownership is — not just "does a file exist"
-but "does what's there match what `init` would have written." `doctor` computes the same
-`want` the install step does (`host.MCPRegistrationFor`, shared code, not two hand-kept
-derivations) and reads the harness's own registration surface (`~/.claude.json` for
-`claude-code`) to classify it into one of four states:
+Each harness-local block checks registration: whether that adapter's harness actually
+points at this plane, classified the same way skill ownership is — not just "does a
+file exist" but "does what's there match what `init` would have written." `doctor`
+computes the same `want` the install step does (`host.MCPRegistrationFor`, shared code,
+not two hand-kept derivations) and reads the harness's registration surface
+(`~/.claude.json` for `claude-code`, `{agentDir}/mcp.json` for `oh-my-pi`)
+to classify its state:
 
 | State | Meaning | Severity under `auto` |
 |---|---|---|
-| current | the registered entry matches `want` exactly | OK |
-| stale | an entry exists under our name, but its command/args don't match — usually a moved checkout | warn, repair: `mindmeld update` (by hand under `print`) |
+| current | the registered entry matches `want` exactly and the harness enables it | OK |
+| stale | an entry exists under our name, but transport/command/args do not match — a moved checkout, different transport, or missing adapter binding | warn, repair: `mindmeld update` (by hand under `print`) |
 | missing | nothing registered under our name | **error**, repair: `mindmeld update` (`mindmeld init` before the first install; by hand under `print`) |
 | unreadable | the surface exists but can't be parsed as JSON, or its shape is wrong | **error**, repair: by hand — an unparseable harness config is never ours to overwrite |
+| disabled | native harness policy explicitly disables Mindmeld, even if its registration is missing or stale | warn; re-enable it through the harness if desired |
 
 The severity column above is the `auto` column; `[install].mcp` moves it, and the whole
 matrix is:
 
-| `[install].mcp` | current | stale | missing | unreadable | exit |
-|---|---|---|---|---|---|
-| `auto` | OK | warn | **error** | **error** | nonzero on either error |
-| `print` | OK | warn | warn | warn | 0 |
-| `off` | warn | warn | warn | warn | 0 |
+| `[install].mcp` | current | stale | missing | unreadable | disabled | exit |
+|---|---|---|---|---|---|---|
+| `auto` | OK | warn | **error** | **error** | warn | nonzero on either error |
+| `print` | OK | warn | warn | warn | warn | 0 |
+| `off` | warn | warn | warn | warn | warn | 0 |
 
 Missing and unreadable are the two errors under `auto`, not warns, and either flips
 `doctor`'s exit code the same way an unsupported adapter or a missing skill does.
@@ -396,6 +432,14 @@ applies to a typo'd `[install].adapter`. The repair is `mindmeld update`, not
 `mindmeld init`, because registration is derived fresh from the checkout root on every
 run rather than remembered — the same property that lets `update` re-point a moved
 checkout without a destructive remove-then-add.
+
+An explicit OMP disablement is a user choice, not drift to repair. Doctor warns
+that Mindmeld MCP tools are unavailable in `oh-my-pi`; `init` and `update` leave
+the registration byte-identical rather than re-enabling or re-pointing it.
+Re-enable Mindmeld in OMP's native configuration to use those tools, then run
+`mindmeld update --adapter oh-my-pi` if its command or binding needs repair.
+Neither `mcp = "auto"` nor a targeted update overrides the disablement. Claude's
+registration is independent.
 
 An unreadable surface is its own outcome, distinct from a missing one. If the
 registration file can't be parsed — a second JSON document after the first, a trailing
@@ -420,9 +464,10 @@ stale or missing entry isn't `mindmeld update` — update never writes the entry
 `print`, so re-running it can't clear the line — but the hand edit, with the command to
 copy coming from update's output:
 `register by hand — 'mindmeld update' prints the command in print mode`. The unreadable
-line keeps its own by-hand repair under `print`; only its severity moves. And when the configured adapter is unsupported, this check
-emits nothing at all; the adapter check above already reported that with its own error,
-and a second line repeating it would be noise, not a new fact.
+line keeps its own by-hand repair under `print`; only its severity moves. When
+adapter selection is invalid, registration checking emits nothing: the shared
+selection error already names the source and repair, so a second line would add
+noise rather than information.
 
 ## Output
 
@@ -432,20 +477,22 @@ Ends in a summary block:
 == doctor: all required organs present ==
 == doctor: all required organs present, N warnings ==
    <repair>
-== doctor: N check failed — <repair> to repair ==
+== doctor: N check failed — repair: <repair> ==
 == doctor: N checks failed, N repairs ==
    <repair>
    <repair>
 ```
 
-One distinct repair reads as a sentence; more than one lists every distinct fix a
+One distinct repair follows `repair:`; more than one lists every distinct fix a
 failing or warning line named, deduplicated. Quitting the TUI with ctrl+c/`q` before the
 walk finishes exits 130 and prints nothing — the walk never completed, so there's
 nothing to summarize.
 
 ## Config it reads
 
-`[kb]` (root, owner), `[install]` (skills_dir, hooks, mcp, adapter), `[execution.classes]`,
+`[kb]` (root, owner), `[install]` (adapter, adapters, hooks, mcp and legacy skills_dir),
+`[adapters.<name>.install]` (skills_dir, hooks, mcp),
+`[adapters.<name>.execution.classes]` and legacy `[execution.classes]`,
 `[mining].archive_dir`, `[mining].min_idle` (the archive check's active-session grace),
 `[mining.recurrence]` (the scoped-collection names) — see
 [config.md#kb](../config.md#kb), [config.md#install](../config.md#install),
@@ -458,5 +505,5 @@ nothing to summarize.
   instance, and for a stale checkout
 - [mindmeld init](init.md) — the first install, and the repair before an instance exists
 - [Configuration](../config.md) — the full ownership-classification reference
-- [Adapters](../adapters.md) — what the active adapter owns
+- [Adapters](../adapters.md) — what each configured adapter owns
 - [Troubleshooting](../troubleshooting.md) — every line above, by symptom

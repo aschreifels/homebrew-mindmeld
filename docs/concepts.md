@@ -66,11 +66,11 @@ the same job.
 
 ## Harness adapters
 
-`claude-code` is the only adapter mindmeld ships today, but the skills
-themselves are written harness-agnostic — the direction is that they travel
-to whatever agent runtime you're running, not just this one. The adapter
-seam (`[install]` in `mindmeld.toml`) is what `init` and `doctor` use to
-find and wire up host tooling; see [Configuration](config.md) for its keys.
+Mindmeld ships `claude-code` and `oh-my-pi`; the skills remain harness-agnostic.
+`[install].adapter` selects the harness explicitly and defaults to `claude-code`,
+without autodetection. `init`, `update`, and `doctor` use that selection for native
+skills, pulse wiring, instructions, and MCP registration. See [Adapters](adapters.md)
+for setup, migration, and the Claude-only transcript mining limit.
 
 ## Executor classes and routing
 
@@ -95,7 +95,7 @@ policy](config.md#config-vs-kb--the-delineation) already does. What caliber a ki
 chunk deserves is a preference true on every machine you work from, so it lives in your
 KB as a policy file (`policy/chunk-routing.md`); what this particular box can actually
 fill a request with is a fact about the machine, so it lives in `mindmeld.toml`'s
-`[execution.classes]` table instead. See [Configuration](config.md#execution) for that
+`[adapters.<name>.execution.classes]` table instead, independently per harness. See [Configuration](config.md#execution) for that
 table's keys, and [mindmeld doctor](commands/doctor.md#executor-class-mapping) for how a
 collapsed or unmapped class mapping gets reported.
 
