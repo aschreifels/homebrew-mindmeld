@@ -1,12 +1,12 @@
 class Mindmeld < Formula
   desc     "Continuity engine for an agent-fed knowledge base"
   homepage "https://github.com/aschreifels/homebrew-mindmeld"
-  # 0.6.0, not v0.6.0: Homebrew's version field is the package's
+  # 0.6.1, not v0.6.1: Homebrew's version field is the package's
   # own identity and feeds upgrade comparison, and `brew style` rejects a
   # leading "v" there (FormulaAudit/Version). The git tag and the release
   # asset filenames are a separate namespace and keep the "v" they were built
   # with — hence two tokens rather than one.
-  version  "0.6.0"
+  version  "0.6.1"
   license  "Apache-2.0"
 
   # git:     `init` clones/pulls the knowledge base with it.
@@ -29,23 +29,23 @@ class Mindmeld < Formula
   # these four blocks per install, based on the running machine.
   on_macos do
     on_arm do
-      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.0/mindmeld_v0.6.0_darwin_arm64.tar.gz"
-      sha256 "b2524ba0ead50f0a4bea62948858c7c5b10513a2eb4ae28a40205abc854559a8"
+      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.1/mindmeld_v0.6.1_darwin_arm64.tar.gz"
+      sha256 "6f8b5d7fadd21f61d51e8d8a34f9c894d925739fd081784f11c0789d479fc606"
     end
     on_intel do
-      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.0/mindmeld_v0.6.0_darwin_amd64.tar.gz"
-      sha256 "38c51b990df531555628adac6d6dffa44d19c67a49fffc944f95b997049fa2ea"
+      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.1/mindmeld_v0.6.1_darwin_amd64.tar.gz"
+      sha256 "b4a8b1c6795fea02b2578fe2123c6926f96daf12927f6750672728b475c3ab1d"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.0/mindmeld_v0.6.0_linux_arm64.tar.gz"
-      sha256 "90a46d5f32b682e6a742b1b6827fbe28e357cc1a80786e581008ae81360b88b2"
+      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.1/mindmeld_v0.6.1_linux_arm64.tar.gz"
+      sha256 "ea2a3a9ad0c1f791de146721aa6ea87c041e580a3e30975388c0784603b852e8"
     end
     on_intel do
-      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.0/mindmeld_v0.6.0_linux_amd64.tar.gz"
-      sha256 "9429f2e0083c135d167c1aca5a88bf1114aece17f124aac3258f0ae2f39d4da8"
+      url "https://github.com/aschreifels/homebrew-mindmeld/releases/download/v0.6.1/mindmeld_v0.6.1_linux_amd64.tar.gz"
+      sha256 "dde5cabb02a96e7a8bf9d4f7ec5a1d5c4bc2fc60d95cbc71073345cc3aed3501"
     end
   end
 
