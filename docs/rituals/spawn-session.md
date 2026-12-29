@@ -7,7 +7,8 @@ your attention goes to review, not typing.
 
 ## What it accomplishes
 
-- Checks out a correctly-named feature branch inside your already-open worktree.
+- Puts the session in an isolated worktree on a correctly-named feature branch:
+  confirmed when the host already leased one, created when it didn't.
 - Optionally pulls context from an existing ticket, drafts a new one, or seeds
   context from a KB article.
 - Builds a plan dossier — versioned plans, ADR-style pattern docs, typed
@@ -45,7 +46,8 @@ invocation:
 
 | What | Where |
 |---|---|
-| Feature branch | renamed to `{branch_prefix}/{TICKET}_{feature-name}` (or `{branch_prefix}/{feature-name}` without a ticket) |
+| Worktree | the one the host leased, confirmed; otherwise a new one under `{worktree_dir}/{repo}/` |
+| Feature branch | `{branch_prefix}/{TICKET}_{feature-name}` (or `{branch_prefix}/{feature-name}` without a ticket) — a leased worktree's placeholder branch is renamed, a created worktree starts on it |
 | Dossier | `_plan/` — symlinked into the worktree from `{dossier_dir}/{repo}/{TICKET}_{feature-name}` |
 | Drafted ticket | when `--draft` is passed — see [kb-ticket](kb-ticket.md) for the KB-native path |
 | Draft PR | opened at close-out; title under 70 chars, body derived from the dossier's wrap handoff |
@@ -118,10 +120,18 @@ a non-empty list of what got done, taken on the driver's word.
 Named here as a description of the shape, not a rule the skill enforces —
 the engine is what actually holds a run to this order:
 
-1. **Open** — branch cut, ticket resolved or drafted, worktree confirmed.
+1. **Open** — branch cut, ticket resolved or drafted, and the isolated
+   worktree confirmed or created. The engine checks the claim rather than
+   taking it on trust: the named path has to be a linked worktree of this
+   repo, on this run's branch, with this run's dossier linked in, and the
+   session itself has to be working there. On a host that can't move a
+   running session on its own, the session prepares the worktree and then
+   stops, and you run the host's move action before the open gate clears.
 2. **Dossier** — the plan, ADRs, and contracts get drafted. This phase's
-   gate is a human approval, not evidence: nothing is coded until you sign
-   off. Once the first full draft is ready you get a digest in chat — what's
+   gate is a human approval: nothing is coded until you sign off. The
+   approval needs at least one recorded ADR, or a stated reason there are
+   none (a fix inside an existing pattern, a docs-only change). Once the
+   first full draft is ready you get a digest in chat — what's
    being built, a chunk-map table, links to every ADR and contract, and
    every open question inline with clickable code refs. Answer in chat or
    edit the dossier files directly — either way, execution waits for your
@@ -146,8 +156,11 @@ Config it reads: [`[kb]`](../config.md#kb) (root, owner),
 [`[defaults]`](../config.md#defaults) (branch_prefix, base_branch,
 worktree_dir, dossier_dir, projects_dir),
 [`[project_management]`](../config.md#project_management) (provider,
-default_project, prompts), and [`[review]`](../config.md#review) (the tool
-spawn-session offers to open the dossier in at the pause).
+default_project, prompts), [`[review]`](../config.md#review) (the tool
+spawn-session offers to open the dossier in at the pause), and
+[`[ritual.spawn]`](../config.md#ritualspawn) (`adr_on_recall_hit`: once pattern
+recall turns up an applicable hit during the run, the dossier approval refuses a
+"no ADRs" reason and wants the ADR).
 
 ## Instance ring
 
@@ -157,6 +170,7 @@ there — the common case on a fresh install — isn't an error; it just means
 you haven't customized anything yet.
 
 ## Related
+- [hotfix-session](hotfix-session.md) — the thin path for a small fix
 - [wrap-session](wrap-session.md) — closes the session this ritual opens
 - [kb-ticket](kb-ticket.md) — the ticket backend when `provider = "kb"`
 - [concepts](../concepts.md) — what a dossier, chunk, and orchestrator mean

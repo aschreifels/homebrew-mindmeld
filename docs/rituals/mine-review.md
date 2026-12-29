@@ -16,7 +16,7 @@ worth keeping. It's the only place a candidate is ever promoted.
 - Walks the `mindmeld mine review` queue with you: presents each candidate's type,
   domain, confidence, tags, sources, and anchor count, gives its own read, and
   waits for your word before promoting or rejecting.
-- Ends with the same reindex-then-commit landing pass every KB-writing ritual uses.
+- Ends with the same lint, reindex, commit landing pass every KB-writing ritual uses.
 
 ## When you run it
 
@@ -51,8 +51,9 @@ always requires `--reason`.
 3. **Review** — `mine review --json`: every candidate gated in but not yet
    promoted or rejected. You arbitrate every promotion; the skill only presents
    its own read, it never calls `promote` unattended.
-4. **Landing pass** — `mindmeld reindex` (when `mindmeld` is present) to make a
-   promotion recallable, then `git add` + `git commit` in the KB. A promoted
+4. **Landing pass** — `mindmeld lint --changed` first, and a non-zero exit stops the
+   pass until the reported files are fixed. Then `mindmeld reindex` (when `mindmeld` is
+   present) to make a promotion recallable, then `git add` + `git commit` in the KB. A promoted
    candidate isn't really in the KB until this runs.
 5. **Report** — sessions surveyed, how many mined and by which extractor, bundles
    deferred to sub-agents and what each wrote, candidates promoted vs. rejected

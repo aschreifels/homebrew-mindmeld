@@ -28,7 +28,12 @@ a doc, a directory the engine ships and the release tarball stages. Inside it:
   `chunk.Manifest`: whether it has children, runs them in parallel, at what
   `max_concurrency`, whether it can pick a class per child, what `classes` it can fill,
   whether it can steer a live child or keep one durable, and what context and tools it
-  provides. `chunk.declare` reads the stamped copy as both the default manifest and its
+  provides. It also carries a `workspace` posture — `lease` (`host` or `driver`: does the
+  host always lease an isolated workspace, or does spawn-session confirm or create one) and
+  `follow` (`self` or `user`: can a running session move itself into a created worktree, or
+  does the user have to run the host's move action). `ritual.start` reads it for a
+  spawn-session run and refuses `manifest_unavailable` when the stamp lacks it.
+  `chunk.declare` reads the stamped copy as both the default manifest and its
   ceiling, and `mindmeld doctor` reads the same file to diagnose the host against the
   resolved KB routing policy before a session starts. It is a fact about the harness, so
   it ships with the adapter rather than being composed by hand from `notes.md` prose.
@@ -111,6 +116,12 @@ values must be native **agent-definition names**, not provider/model IDs. Config
 their models in agent frontmatter or OMP's `task.agentModelOverrides`; Mindmeld
 does not guess models or rewrite Claude mappings. See the stamped adapter notes at
 `{kb.root}/adapters/oh-my-pi/notes.md` for the class-to-agent mapping.
+
+A session does not start in a worktree. Spawn-session creates one, then asks you
+to type `/move <path>` at an idle prompt. OMP also shows Mindmeld's verbs as one
+`mcp-mindmeld` command rather than separate tools. The notes cover both, and
+`adapters/oh-my-pi/proof/` reruns a whole session through a real OMP with a
+scripted model.
 
 **Transcript mining is still Claude-only, not recall.** `mindmeld mine` archives
 and ingests Claude Code transcripts; OMP sessions are not mining input. Both

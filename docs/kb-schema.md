@@ -80,9 +80,10 @@ because a pattern filed under the project it was found in is sequestered from ev
 other project that could have reused it), plus the retrieval
 manifest — `use_when` (one-line trigger condition), `avoid_when` (the counter-signal),
 `context_tags` (situational not technological; singular; check existing vocabulary
-before minting new values), `languages` (flavors present; first = canonical exemplar),
+before minting new values), `languages` (flavors present, first = canonical exemplar;
+empty for a process, harness or review pattern, whatever language its source repo used),
 `maturity` (candidate | proven — proven means seen in ≥2 shipped changesets),
-`source_exemplar` ("repo-rel path @ sha"). The manifest is what makes patterns
+`source_exemplar` ("repo-rel path @ sha", or "repo-rel path (symbols) @ sha"). The manifest is what makes patterns
 findable mid-session (BM25 fast path) and judgeable at recall time.
 **solution**: `problem`, `applies_to`
 **research**: `status` (active | backlog | completed | stale | needs-review), `depth` (shallow | moderate | deep)
@@ -176,8 +177,9 @@ value outside the list fails lint rather than slipping in as a new domain.
 
 ## Operations
 
-Run via the `mindmeld` CLI. **Nothing runs on cron — you run these, as the last step of
-the work:**
+Run via the `mindmeld` CLI. **You run these, as the last step of the
+work.** Nothing runs on a timer unless you install
+[scheduled mining](commands/mine.md#mine-schedule), which only fills the review queue:
 
 - `mindmeld sync` — pull, reconcile, push against the KB's remote. **It never commits
   for you**: it refuses when a dirty path would collide with what the incoming merge

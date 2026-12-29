@@ -45,7 +45,8 @@ Two things run without you driving them directly:
 
 - `mindmeld mine` turns the session you just closed into candidate
   knowledge-base drafts — quarantined, one fact per file, never touching
-  the KB proper until a human says so.
+  the KB proper until a human says so. With a local model you can put it on a timer:
+  [`mine schedule install`](commands/mine.md#mine-schedule).
 - `mindmeld sweep` bundles the changeset from your branch and lands its own
   swept pattern candidates the same way.
 

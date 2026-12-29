@@ -55,7 +55,8 @@ Phases: parse → mode-select → fetch → detect → route → analyze → pre
   language-split `security`, `correctness`, `performance`; gated-in `tests`
   (language-split), `db`, `api`, `ui` (stack-split), each loaded only when its own
   pack's gate matches.
-- **Analyze** — one sub-agent per loaded pack, reading the diff plus that pack's
+- **Analyze** — one sub-agent per loaded pack, each also told to name the test that
+  covers every new function, branch and guard. Each reads the diff plus that pack's
   rules and any matching overlay sections. Findings are deduped, filtered by
   confidence, and every Blocker is sanity-checked before presenting.
 - **Present** — findings grouped Blocker/High/Medium/Low/Questions, each with a

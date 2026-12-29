@@ -69,7 +69,10 @@ the current executable still predates that pull. A managed install has no pull.
    from `mindmeld.toml`, and a fresh `OWNER.md` carries the same placeholder `init
    --defaults` writes — and it never rewrites a file that exists. A pre-split KB (a
    hand-authored `CLAUDE.md`, no `AGENTS.md`) is left as it is, exactly as `init` leaves
-   it. With no `[kb].root` configured this step warns and points at `mindmeld init`.
+   it. A root that already holds files and isn't in a git repository is left without git,
+   with a warning, and none of its files are committed; see
+   [Pointing it at an existing notes folder](init.md#pointing-it-at-an-existing-notes-folder).
+   With no `[kb].root` configured this step warns and points at `mindmeld init`.
    It runs ahead of the adapter install for the same reason it does in `init`: the
    `CLAUDE.md` shim is only written when `AGENTS.md` exists, so one update leaves both.
    Under `--dry-run` the shim preview follows the same ordering, so a dry run on an empty
@@ -98,7 +101,10 @@ the current executable still predates that pull. A managed install has no pull.
    adapters, including registered adapters outside the managed list. Native
    registration uncertainty preserves existing stamps with a warning, including
    marked copies for a harness no longer shipped by this executable. User-owned
-   copies stay untouched. Other marked copies are pruned. See the
+   copies stay untouched. For a harness this executable doesn't ship, the warning
+   ends `— delete <kb>/adapters/<name>/ if that harness is retired`. Nothing prunes
+   it for you, because another machine sharing the KB may still ship it; once you
+   delete the directory, later runs are quiet. Other marked copies are pruned. See the
    [KB stamp policy](../adapters.md#what-an-adapter-owns).
 7. **Seed the hot cache.** `wiki/_hot.md`, the session-start pulse cache, regenerated the
    way `init` does it — without the consent prompt, since you answered that once at setup.

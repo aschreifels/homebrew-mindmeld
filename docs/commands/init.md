@@ -37,18 +37,19 @@ Nine steps, in order, each reported as its own `✓`/`−`/`✗ [step] message` 
 
 Before preflight, init resolves every selected adapter implementation, effective
 install settings, and native layout. Unsupported selections, invalid OMP profile
-environments, relative or HOME-root skills overrides, and required executor migration emit
+environments, relative skills overrides or ones at or above HOME, and required executor migration emit
 actionable `[install]` failures before configuration, KB, dependency-install, or
 native-harness writes. Already-reported failures do not print a second error box.
 A custom skills path cannot bypass native profile validation.
 Skills overrides belong in `[adapters.<name>.install].skills_dir`; use an absolute
-path or one beginning with `~/`, but never HOME itself (`~` or `~/`). Legacy
+path or one beginning with `~/`, but never HOME itself (`~` or `~/`) or a
+directory above it, however the path is spelled. Legacy
 `[install].skills_dir` applies only to the configured default adapter until
 `mindmeld update --config` moves it to that adapter's table.
 
 | Step | What it writes | Idempotent how |
 |---|---|---|
-| preflight | nothing on its own — offers to install missing `git`/`rg`/`yq`/`qmd`/Obsidian via brew | re-checks presence; already-installed deps just report OK |
+| preflight | nothing on its own — offers to install missing `git`/`rg`/`yq`/Obsidian via brew, and `qmd` via npm or bun (see [Installing qmd](#installing-qmd)) | re-checks presence; already-installed deps just report OK |
 | identity | nothing directly — resolves KB root, owner, branch prefix, base branch for the steps below | existing config always outranks the built-in default |
 | config | `~/.config/ai/mindmeld.toml` | no-op if the stamp already matches; previews a diff and asks before overwriting one that differs |
 | kb-fetch | clones the KB when the root is empty and a remote is known | an existing git work tree is left alone — only its origin is checked |
@@ -56,7 +57,7 @@ path or one beginning with `~/`, but never HOME itself (`~` or `~/`). Legacy
 | docs | `{kb.root}/docs/mindmeld/*.md` — the guide, stamped into your KB | re-stamps only pages that changed; a page you edited (no marker) is never touched — see [mindmeld docs](docs.md) |
 | hot | `{kb.root}/wiki/_hot.md` | regenerates in place; declining the prompt just defers to the first session's hook run |
 | index | registers the KB-root qmd collection plus the `candidates`/`patterns` scoped collections | `qmd collection add` treats "already exists" as OK, not an error |
-| install | installs the six shared skills and pulse script for each selected adapter, wires its native pulse lifecycle, and registers `mindmeld mcp --adapter <name>`. Claude alone generates a `CLAUDE.md` shim when `AGENTS.md` exists; OMP reads `AGENTS.md` and its includes natively | collisions are backed up; native configuration is merged; instruction ownership is preserved and retained KB stamps converge under the shared policy |
+| install | installs the six shared skills and pulse script for each selected adapter, wires its native pulse lifecycle, allows `[defaults] worktree_dir` in Claude Code's settings, and registers `mindmeld mcp --adapter <name>`. Claude alone generates a `CLAUDE.md` shim when `AGENTS.md` exists; OMP reads `AGENTS.md` and its includes natively | collisions are backed up; native configuration is merged; instruction ownership is preserved and retained KB stamps converge under the shared policy |
 
 Registering the control plane may rewrite a selected harness's registration file (`~/.claude.json`
 or OMP's `{agentDir}/mcp.json`), which `init` does not own — so
@@ -72,6 +73,46 @@ Full host-path surfaces: [Claude Code](../config.md#what-init-touches-claude-cod
 and [Oh My Pi](../config.md#what-init-touches-oh-my-pi-adapter). The unbound CLI
 default is `claude-code` unless `[install].adapter` says otherwise. Configure
 `[install].adapters` to keep both installed; see [Adapters](../adapters.md).
+
+### Installing qmd
+
+qmd is the one dependency preflight installs through a package manager of its
+own, npm or bun. It needs Node either way: qmd's launcher runs under `node`, and a
+bun install hands off to `bun` at runtime. mindmeld never installs Node. Install it
+however you manage Node (asdf, mise, nvm, brew…), then run `init`.
+
+A package manager counts as usable only when its `--version` runs, so a version-manager
+shim with no version selected doesn't count.
+
+- **One usable:** `init` confirms the command — `npm install -g @tobilu/qmd`, or
+  `bun install -g @tobilu/qmd` — and runs it on a yes.
+- **Both usable:** `init` asks which one to use. Nothing is preselected.
+- **Neither usable:** `init` stops, names the Node requirement and both commands, and
+  installs nothing.
+- **bun:** bun blocks the build scripts qmd's native dependencies need, so after the
+  install `init` asks to run `bun pm -g trust --all`. That trusts every blocked script in
+  bun's global packages, not only qmd's. Decline and `init` stops, with qmd not fully
+  built.
+
+Every install ends with `qmd doctor` as a readiness check. `--defaults` and
+`--dry-run` never install anything. `--defaults` doesn't prompt either: it prints the
+exact command for the usable runtime, or the no-runtime line, and stops there. `--dry-run`
+prints the same line and carries on, as it does for every missing dependency. See
+[Troubleshooting](../troubleshooting.md) for the `installed but not on PATH` and
+`installed but not ready` lines.
+
+### Pointing it at an existing notes folder
+
+`init` never overwrites your files, and it never commits them either. If the KB root
+already holds files and isn't in a git repository, `init` asks before running `git init`
+there. Say no if iCloud, Dropbox or Obsidian Sync handles the folder: a `.git` directory
+inside a synced folder tends to corrupt. On a yes, only the files mindmeld just stamped
+are committed. Yours stay untracked until you commit them, and `mindmeld sync` waits for
+that, because it refuses a dirty tree.
+
+`--defaults` takes the no: the scaffold lands, git is skipped, and a warning says so.
+A KB without git works, minus history and `mindmeld sync`. To add git later, run
+`git init` in the folder yourself, then `mindmeld update`.
 
 ## Output
 

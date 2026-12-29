@@ -46,14 +46,17 @@ Generated: 2026-08-18 09:00 (mindmeld hot · regenerated at session start)
 
 An empty section still renders — "nothing active.", "none in the last 7 days." — never
 a placeholder bullet you'd have to filter back out; `Auto-promoted` is the one section
-omitted entirely when nothing crossed the threshold. The report line is
+omitted entirely when nothing crossed the threshold. If
+[scheduled mining](mine.md#mine-schedule) is installed and has failed or paused, a
+`Needs attention:` line leads the pulse. The report line is
 `✓ [hot] cache written: N active, N recent (wiki/_hot.md)`, or a warn naming why it
 skipped: `− [hot] no KB configured — nothing to do` /
 `− [hot] cache is <age> old — skipped (--max-age <duration>)`.
 
 ## Config it reads
 
-`[kb].root` — see [config.md#kb](../config.md#kb). Full read/write contract:
+`[kb].root` — see [config.md#kb](../config.md#kb) — and, for the scheduled-mining alert,
+`[mining].local_model` and `[mining.schedule]`. Full read/write contract:
 [The pulse cache](../config.md#the-pulse-cache-wiki_hotmd).
 
 ## Related

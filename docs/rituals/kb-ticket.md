@@ -206,7 +206,7 @@ never on `message`. The kinds, one per typed ticket error:
 | `terminal_status` | `finalize`: the ticket is `done`, `dropped`, or unrecognized | `handle`, `status` |
 | `dropped_reason_required` | `update`: moving to `dropped` without a real `reason` | `handle` |
 | `not_found` | `fetch`/`update`/`finalize`: no such handle | `handle` |
-| `invalid_status` | `finalize`: `status` isn't `done` or `in-review` | `handle`, `status` (the rejected value) |
+| `invalid_status` | `update`: `status` isn't in the ticket lifecycle; `finalize`: `status` isn't `done` or `in-review` | `handle`, `status` (the rejected value) |
 | `invalid_request` | any: malformed `project` or `handle` | — |
 | `ambiguous_handle` | `fetch`/`update`/`finalize`: two files claim one handle | `handle` |
 | `identity_mismatch` | `fetch`/`update`/`finalize`: one file's filename and frontmatter handles disagree | — |

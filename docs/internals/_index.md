@@ -10,13 +10,16 @@ writing preference — `internal/codedocs`'s `Run` reads `roots`, `placement`, a
 `verbosity` from here directly, never from a KB, so a contributor with no KB
 checked out still gets the gate their maintainer configured. `placement: inline`
 and `verbosity: verbose` describe this repo's actual, current state: reasoning
-still lives at the symbol, and D5 is off under both conditions independently
+lives at the symbol, and D5 is off under both conditions independently
 (inline placement, and verbose verbosity) — restating both is deliberate, not
-redundant, since either one flips before the other.
+redundant, since either one can change without the other.
 
-`enforce: false` is temporary, not a default this repo endorses: see the
-frontmatter comment above. Until the migration chunk that flips it lands, running
-`mindmeld codedocs check` here reports findings without failing the build.
+Under `placement: inline` a module needs a page only when its design outgrows its own
+comments; the modules under Exempt explain themselves at the symbol.
+
+`enforce: true` makes a finding fail `make lint`. A source comment may cite a page
+here or in `docs/decisions/` by path, never a session's planning document, which
+isn't in the repository; `tests/unit/codedocs/citations_test.go` holds that line.
 
 ## Documented
 
@@ -27,42 +30,43 @@ frontmatter comment above. Until the migration chunk that flips it lands, runnin
 | `internal/codedocs` | `codedocs.md` | |
 | `internal/hot` | `hot.md` | |
 | `internal/ritual` | `ritual.md` | |
+| `internal/schedule` | `schedule.md` | |
 
 ## Exempt
 
 | Module | Why |
 |---|---|
-| `cmd/mindmeld` | not yet migrated — MIN-38 migration |
-| `internal/assets` | not yet migrated — MIN-38 migration |
-| `internal/buildinfo` | not yet migrated — MIN-38 migration |
-| `internal/config` | not yet migrated — MIN-38 migration |
-| `internal/docs` | not yet migrated — MIN-38 migration |
-| `internal/doctor` | not yet migrated — MIN-38 migration |
-| `internal/dossiermove` | not yet migrated — new leaf package (MIN-62), landed after this table |
-| `internal/dossierroot` | not yet migrated — new leaf package (MIN-62), landed after this table |
-| `internal/flock` | not yet migrated — new leaf package (MIN-65), landed after this table |
-| `internal/frontmatter` | not yet migrated — MIN-38 migration |
-| `internal/host` | not yet migrated — MIN-38 migration |
-| `internal/index` | not yet migrated — new organ slot (MIN-58), landed after this table |
-| `internal/index/qmd` | not yet migrated — new organ slot (MIN-58), landed after this table |
-| `internal/initrun` | not yet migrated — MIN-38 migration |
-| `internal/kbpath` | not yet migrated — new leaf package (MIN-65), landed after this table |
-| `internal/lint` | not yet migrated — MIN-38 migration |
-| `internal/mcp` | not yet migrated — MIN-38 migration |
-| `internal/mining` | not yet migrated — MIN-38 migration |
-| `internal/mining/extract/agent` | not yet migrated — MIN-38 migration |
-| `internal/mining/extract/local` | not yet migrated — MIN-38 migration |
-| `internal/mining/similar/qmd` | not yet migrated — MIN-38 migration |
-| `internal/mining/source/archive` | not yet migrated — MIN-38 migration |
-| `internal/mining/source/claudecode` | not yet migrated — MIN-38 migration |
-| `internal/mining/sweep` | not yet migrated — MIN-38 migration |
-| `internal/qmdlock` | not yet migrated — MIN-38 migration |
-| `internal/recall` | not yet migrated — MIN-38 migration |
-| `internal/reindex` | not yet migrated — MIN-38 migration |
-| `internal/report` | not yet migrated — MIN-38 migration |
-| `internal/store` | not yet migrated — new organ slot (MIN-58), landed after this table |
-| `internal/store/fs` | not yet migrated — new organ slot (MIN-58), landed after this table |
-| `internal/sync` | not yet migrated — MIN-38 migration |
-| `internal/ticket` | not yet migrated — MIN-38 migration |
-| `internal/tui` | not yet migrated — MIN-38 migration |
-| `internal/update` | not yet migrated — MIN-38 migration |
+| `cmd/mindmeld` | documented at the symbol |
+| `internal/assets` | documented at the symbol |
+| `internal/buildinfo` | documented at the symbol |
+| `internal/config` | documented at the symbol |
+| `internal/docs` | documented at the symbol |
+| `internal/doctor` | documented at the symbol |
+| `internal/dossiermove` | documented at the symbol |
+| `internal/dossierroot` | documented at the symbol |
+| `internal/flock` | documented at the symbol |
+| `internal/frontmatter` | documented at the symbol |
+| `internal/host` | documented at the symbol |
+| `internal/index` | documented at the symbol |
+| `internal/index/qmd` | documented at the symbol |
+| `internal/initrun` | documented at the symbol |
+| `internal/kbpath` | documented at the symbol |
+| `internal/lint` | documented at the symbol |
+| `internal/mcp` | documented at the symbol |
+| `internal/mining` | documented at the symbol |
+| `internal/mining/extract/agent` | documented at the symbol |
+| `internal/mining/extract/local` | documented at the symbol |
+| `internal/mining/similar/qmd` | documented at the symbol |
+| `internal/mining/source/archive` | documented at the symbol |
+| `internal/mining/source/claudecode` | documented at the symbol |
+| `internal/mining/sweep` | documented at the symbol |
+| `internal/qmdlock` | documented at the symbol |
+| `internal/recall` | documented at the symbol |
+| `internal/reindex` | documented at the symbol |
+| `internal/report` | documented at the symbol |
+| `internal/store` | documented at the symbol |
+| `internal/store/fs` | documented at the symbol |
+| `internal/sync` | documented at the symbol |
+| `internal/ticket` | documented at the symbol |
+| `internal/tui` | documented at the symbol |
+| `internal/update` | documented at the symbol |

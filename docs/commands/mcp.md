@@ -2,7 +2,7 @@
 
 Every other command in this binary is something a human or a hook runs directly.
 `mcp` is different: it's the control plane a harness talks to instead — the ritual
-protocol (ADR 003) that turns spawn-session and wrap-session into typed tool calls and
+protocol (ADR 003) that turns spawn-session, wrap-session, hotfix-session, and ideation-session into typed tool calls and
 gated protocol states, plus the `ticket.*` and `recall.*` mechanics those rituals lean
 on, all served over the Model Context Protocol (the official Go SDK, ADR 004).
 
@@ -133,6 +133,19 @@ families — 21 tools in all:
   looks like one (an absolute path sent where the slug belongs, the likeliest way to
   hit this refusal) — a slug-shaped value survives untouched, since it's the case a
   caller can actually act on.
+  A `spawn-session` run on the current definition (v3), or a `hotfix-session` run, also binds the adapter's
+  workspace posture at start: the server reads the bound adapter's stamped manifest
+  (`adapters/<adapter>/manifest.json` in the KB), snapshots its `workspace` key
+  (`lease`, `follow`) onto the run, and serves it on the open action's
+  `params.workspace`. A stamp that is missing, symlinked, unreadable, fails the strict
+  parse, or predates the `workspace` key — or no resolvable adapter or KB at all — is
+  refused `manifest_unavailable` with nothing journaled; the refusal names
+  `mindmeld update`, or, for a hand-edited copy, adding `workspace` to it. A start that
+  collides with an existing run still answers `run_conflict` or the idempotent replay,
+  never `manifest_unavailable`. A v2 run never reads the stamp at start.
+  `spawn-session` and `hotfix-session` can't share a `(project, branch)`: starting one
+  where the other already has a run is `run_conflict` with `kind` in `fields`. A
+  `wrap-session` run coexists with either.
 - `ritual.status` — fold a run's journal and return its current state, addressed
   EITHER by `run_id` OR by the full `(project, branch)` pair — a fresh host with no
   chat context and no run id can still ask "what's running on this branch." Neither,
@@ -156,6 +169,21 @@ families — 21 tools in all:
   answering a question (`answer`), clearing a blocker (`unblock`), or recording a
   produced artifact (`artifact`).
 - `ritual.approve` — record a human gate approval, naming the gate being approved.
+  It takes an optional `evidence` object when the approval action's `params.evidence`
+  names a schema (spawn-session v3's `dossier` gate does: `adr-coverage/v1`, whose one
+  field, `no_adrs`, is a reason of at least 16 characters). The body is validated at
+  approval time, journaled with the approval, and part of the idempotency fingerprint,
+  so a retry under the same key with different evidence is `idempotency_conflict`. The
+  gate reads an approval without `evidence` as an empty object, but the idempotency
+  fingerprint tells the two apart: a retry that adds or drops `evidence` under the same
+  key is `idempotency_conflict`. A phase that declares no
+  evidence refuses any (`gate_unsatisfied`, `fields: ["evidence"]`), which is every
+  approval gate before v3. A field can state an absence: `states_absence_of` on the
+  served field means it is required when no artifact of that kind was recorded since
+  the phase was entered, and refused when one was. `no_adrs` states the absence of
+  `adr`, and with `[ritual.spawn] adr_on_recall_hit` on it is also refused once an
+  applicable `recall.pattern` hit was recorded during the run (the field is served with
+  `refused_after_recall_hit: true` when the run's snapshot has it on).
 - `ritual.block` — record a blocker, with an optional `question`. When `question` is
   set, the server generates a question ID and journals the new question and the
   blocker atomically, in one batch — a blocker can never exist half-linked to a
@@ -264,6 +292,26 @@ families — 21 tools in all:
   for the full contract.
 - `recall.query` / `recall.pattern` — semantic KB recall and manifest-aware pattern
   recall, the same ranking/narrowing internal/recall runs for every other organ.
+  `recall.pattern` returns a bounded set. `limit` caps the hits (omitted, it is
+  `[recall].pattern_limit`; `-1` is no limit). With a `q`, patterns the query did not
+  rank are left out unless they share a requested `context_tags` entry;
+  `include_unranked` brings them back. `omitted` is always present and counts what is
+  missing: `unranked`, `over_limit`, and how many of those were `counter_signaled`. No
+  hits with `degraded: false` means nothing matched; a retrieval failure is an error,
+  never an empty list. A `degraded` answer leaves nothing out for lacking a score,
+  because its scores may be incomplete.
+  `recall.pattern` takes an optional `run_id`. With one, a successful recall is also
+  journaled onto that run (the query, context tags and languages, and the URIs of every hit that wasn't
+  counter-signaled), which is what lets the dossier approval's strict mode see that a
+  hit happened. The response then carries `recorded` (whether it landed), `record_reason`
+  (when it didn't: `run_unknown`, `run_wrapped`, `unsupported_definition` for a run
+  that isn't v3 or later, `gate_passed` for a run already past its ADR-coverage gate,
+  `revision_conflict` after one retry, or `internal`), and
+  `revision`, the run's revision after recording. Recording advances the run's
+  revision, so that `revision` is the one to send as the next `expected_revision`.
+  A failed recording never fails the recall: the hits come back with `recorded:
+  false`. Without a `run_id` the call is exactly what it always was, and `recall.query`
+  never records.
 - `chunk.declare` / `chunk.claim` / `chunk.report` / `chunk.reroute` / `chunk.affirm` —
   the durable chunk-scheduling verbs a `spawn-session` run's `execute` phase dispatches through:
   declare (or re-declare) a chunk DAG and its capability manifest, claim a chunk with
@@ -283,7 +331,15 @@ families — 21 tools in all:
   path and the cause — run `mindmeld update`, or, for a hand-edited copy that lost its
   marker, fix the copy (`update` won't overwrite it). The declare event journals where
   the manifest came from (`adapter` or `explicit`, the adapter name, the stamp's
-  version). `chunk.report` additionally takes an
+  version). `chunk.claim`'s `assignment` takes a `class` (`mechanical`, `balanced`,
+  `deep`, or `main-thread`) and a `mode` (`delegated-durable`, `delegated`, or
+  `main-thread`). The declared manifest decides which modes are legal: `durable` offers
+  `delegated-durable`, `children` offers `delegated`, `main_thread` offers
+  `main-thread`. Class `main-thread` goes with mode `main-thread`, and every other class
+  needs a delegated mode. `downgrade` states why the class differs from the chunk's
+  preferred one and is required whenever it does, with one exception: on a manifest
+  without children, a `main-thread` claim may leave it out and the engine records the
+  reason. `chunk.report` additionally takes an
   `evidence` object (typed proof — schema, the command run, whether it passed, a
   short detail — alongside the freeform `report` prose) and a `disposition`
   (`applied` | `declined` | `superseded`, with a required `disposition_reason` when
@@ -390,9 +446,10 @@ ritual version, an unrecognized `run_id`, a `(project, branch)` conflict) comes 
 this same shape with an `error` field naming the kind — `revision_conflict |
 gate_unsatisfied | run_unknown | run_conflict | ambiguous_run |
 unsupported_definition | unsupported_capability | invalid_coordinate |
-archive_root_overlap | archive_destination_exists | archive_path_unsafe |
-idempotency_conflict | manifest_unavailable | manifest_exceeds_host |
-adapter_migration_required | internal` —
+workspace_not_isolated | archive_root_overlap | archive_destination_exists |
+archive_path_unsafe | idempotency_conflict | manifest_unavailable |
+manifest_exceeds_host | adapter_migration_required |
+coordinate_busy | internal` —
 never a bare failed call that throws away the run's current state. A version
 refusal carries the supported list; a `run_conflict` carries the mismatched field
 names and the existing run's id; an `ambiguous_run` refusal comes from a
@@ -405,13 +462,25 @@ single one to carry; pass `kind` to narrow the lookup, or address the run direct
 by `run_id`; an `unsupported_capability` refusal over an unrecognized member carries the
 offending values in `unknown`; an `invalid_coordinate` refusal carries the one
 offending field name (`project` or `branch`) in `fields`, with the exact value
-named in `message`; `archive_root_overlap`, `archive_path_unsafe`, and
+named in `message`; a `gate_unsatisfied` refusal over evidence (a `ritual.submit` body
+or a `ritual.approve` `evidence` that fails its schema) carries the offending
+evidence field names in `fields`, on every definition — the message is unchanged;
+a `workspace_not_isolated` refusal is `ritual.submit`'s open-phase evidence check, and
+carries the one evidence field at fault (`worktree`, `branch` or `session_toplevel`)
+in `fields`: the named path isn't a linked worktree of this run's repository, on this
+run's branch, with this run's dossier linked as `_plan`, or the host session isn't
+working in it yet. The server checks the path with read-only git, and the refusal
+journals nothing; the fix is the worktree or the session, then a resubmit;
+`archive_root_overlap`, `archive_path_unsafe`, and
 `archive_destination_exists` are `ritual.archive`'s own three shapes, carrying no
 structured extras beyond `message` — the first names the two config keys involved,
 never a resolved path either side of the comparison; the second names only the
 config key context, since it never learns (and so never claims) where the unsafe
 segment resolves; the third says only that the destination is taken, since
-which run got there first isn't this refusal's business to disclose.
+which run got there first isn't this refusal's business to disclose. A
+`coordinate_busy` refusal comes from `ritual.start` or `ritual.archive` when another
+start or archive at the same `(project, branch)` still holds the branch lock after 10
+seconds; nothing was written, so retrying is safe.
 
 An `idempotency_key` replays only the request it was first used for. On `ritual.submit`,
 `approve`, `block`, `wrap` and `chunk.declare`, the server records a fingerprint of the
@@ -435,10 +504,23 @@ flat — and for the two field kinds whose shape isn't a bare length or enum:
 `max_len`/`pattern` for `commit-sha` — a 7-64 character value matching `pattern` —
 and `requires_scheme_and_host` for `url`) — everything needed to construct a
 satisfying `ritual.submit` body without guessing from a refusal first.
-`params.evidence` is absent on a `GateApproval` action (that gate takes no evidence at
-all); it is never absent on a `GateEvidence` action, including a deprecated `v1`
+`params.evidence` is absent on a `GateApproval` action whose phase declares no evidence
+(every approval gate before spawn-session v3); on a phase that declares one, the same
+shape is served there and its body goes on `ritual.approve`'s `evidence`. Fields that
+state an absence carry `states_absence_of` (the artifact kind) and, when strict mode is
+on for the run, `refused_after_recall_hit`. It is never absent on a `GateEvidence` action, including a deprecated `v1`
 phase, whose schema carries `legacy: true` instead of a real `schema`/`fields` —
 `v1`'s rule is "any non-empty body," stated explicitly rather than left to omission.
+
+A `next` action's `type` follows the phase's gate kind (`await-approval`, `run-gate`), with
+two exceptions. `wrap-run`, below, is the first. The second is `await-user-move`: the open
+phase of a spawn-session run whose bound posture says `follow: user`. It is still the open
+evidence gate, with the same action id, and the open evidence is submitted against it
+exactly as for `run-gate`; it `requires` `isolated-workspace` and `human-approval` and
+has no fallbacks, because there is no lesser way to move a session the host won't move.
+The driver prepares the worktree, then stops and asks the person to run the host's move
+action. Until the session has actually moved, the evidence is refused
+`workspace_not_isolated`.
 
 `next` also carries a `wrap-run` action once a run's terminal phase has its own gate
 already satisfied and the run isn't yet wrapped — the only signal that tells a caller
@@ -504,8 +586,9 @@ KB-relative key when the name carries none.
   fix is resubmitting the same call with a real explanation. Every other status move
   leaves `reason` optional.
 - **not_found** — no ticket has `handle`. Never a guess at a neighbor.
-- **invalid_status** — `ticket.finalize`'s `status` is outside what it may write
-  (`done`, `in-review`). Refused before any file is touched.
+- **invalid_status** — `status` is outside what the verb may write: `backlog`,
+  `active`, `in-review`, `done` or `dropped` for `ticket.update`, and `done` or
+  `in-review` for `ticket.finalize`. Refused before any file is touched.
 - **invalid_request** — a malformed `project` or `handle`: not a single safe path
   segment, or not `PREFIX-N`. Nothing was resolved or written.
 - **ambiguous_handle** — `ticket.fetch`/`update`/`finalize` refuse when two files on
@@ -533,7 +616,9 @@ is a data problem for the caller to fix, not something to guess through.
 
 ## Ritual definition versions
 
-`spawn-session` ships two versions; `wrap-session` ships three. `v2` (both kinds)
+`spawn-session` and `wrap-session` each ship three versions; `hotfix-session` and
+`ideation-session` ship one each (their guide pages under rituals list phases and
+evidence). `v2` (of `spawn-session` and `wrap-session`)
 adds a typed evidence schema per phase and a required/optional split on the
 artifacts a phase must produce before its gate opens — the fix for the hole where a
 bare `"done"` satisfied a destructive teardown phase as convincingly as a real
@@ -546,15 +631,24 @@ this run), and `reason` mandatory when `outcome` is `no-ticket` OR `dropped` —
 gate, three legitimate shapes, instead of a bare `{"handle": "", "status": "done"}`
 clearing a gate whose entire job is confirming a ticket was actually finalized (or
 genuinely skipped, or already ended by a human — never silently resurrected).
-`v1` (both kinds) and `wrap-session`'s `v2` all
+`spawn-session`'s `v3` changes two phases: `open` takes `branch-state/v2`, which has to
+prove the run is in an isolated worktree the session is working in, and `dossier`'s
+approval takes `adr-coverage/v1`, which states why a plan with no ADRs has none.
+The `v1` and `v2` of `spawn-session` and `wrap-session` all
 stay registered but are marked deprecated: an in-flight run under any of them keeps
 resuming and finishing under the rules it started with — every verb still works
 against it — but `ritual.start` refuses an explicit deprecated `def_version` and
 never resolves to one when `def_version` is omitted, so a fresh run always lands on
-the current, hardened gates (`spawn-session` v2, `wrap-session` v3). `mindmeld
+the current, hardened gates (`spawn-session` v3, `wrap-session` v3, `hotfix-session` v1,
+`ideation-session` v1). `mindmeld
 doctor` reports every version of every kind it ships, marking the deprecated ones
 `(deprecated, resume-only)` rather than listing them as though a host could still
 start one.
+
+`hotfix-session` ships one version: `open` (`branch-state/v2`), `pin` (`red-run/v1`,
+whose `passed` must be `false`), `fix` (`fix-summary/v1`), `verify` (`green-run/v1`, the
+pinned command and the repository's gate command, both passing), and `integrate`
+(`integration/v1`). It requires no artifacts and admits no `chunk.*` verb in any phase.
 
 ## Approval provenance
 

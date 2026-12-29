@@ -248,7 +248,9 @@ would otherwise allow a cheaper class, since it is engine-owned rather than a ch
 negotiation can be talked below; a delegable class other than `Request.Preferred` must
 still appear in `Request.Fallback` (or the default `[main-thread]` when unset) — clearing
 the minimum and the floor is not by itself an offer; and a downgrade reason must be present
-exactly when the resolved class differs from what was requested.
+exactly when the resolved class differs from what was requested. A `main-thread` claim on a
+manifest without `Manifest.Children` may omit the reason: the driver chose nothing, so
+`Resolve` records `DowngradeNoChildren` itself, and the ledger still says why.
 `Assignment.Requested` itself is always overwritten with the request's own `Request.Preferred` — a host-sent
 value is never trusted.
 

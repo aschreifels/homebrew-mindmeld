@@ -10,13 +10,17 @@ install to your first session.
 ## Prerequisites
 
 `mindmeld init` needs these on your machine — and it guides you through
-installing any that are missing, stopping if you decline:
+installing any that are missing, stopping if you decline. `node` is the one
+it won't install for you:
 
 - `git` — the KB's history lives here; there's no version of this without it.
 - `rg` (ripgrep) — the session skills grep the KB through it.
 - `yq` — `init` and `doctor` read and stamp `mindmeld.toml` with it.
+- `node` — qmd's launcher runs under it. mindmeld won't install it; use asdf,
+  mise, nvm or brew.
 - `qmd` — recall (the pulse digest and on-demand search) has no engine
-  without it.
+  without it. With npm or bun usable, `init` offers to install it for you;
+  see [mindmeld init](commands/init.md#installing-qmd).
 
 Obsidian is recommended, not required — the `.base` boards and wikilink
 exploration are built for it, but skip it and the KB is still a working git
@@ -63,7 +67,9 @@ already-set-up machine is a no-op walk:
 - stamped `mindmeld.toml` at `~/.config/ai/` (never overwrites one that
   already exists without asking)
 - scaffolded your KB at the configured root — filling in only what's
-  missing, including an empty instance ring at `{kb}/skills/`
+  missing, including an empty instance ring at `{kb}/skills/`. An existing
+  notes folder is fine: your files are never overwritten or committed (see
+  [mindmeld init](commands/init.md#pointing-it-at-an-existing-notes-folder))
 - stamped this guide into your KB at `docs/mindmeld/` — engine-managed,
   refreshed by `mindmeld update`
 - offered to seed the session-start pulse cache, so your first session has

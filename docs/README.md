@@ -21,7 +21,9 @@ actually reach for.
 
 ## The rituals
 
+- [ideation-session](rituals/ideation-session.md) — Turns a half-formed idea into scoped tickets and a recorded decision, before any code exists.
 - [spawn-session](rituals/spawn-session.md) — Opens a coding session: worktree, branch, ticket context, and a plan dossier you sign off on before code exists.
+- [hotfix-session](rituals/hotfix-session.md) — Opens a thin session for a small fix: a failing test first, then the fix, then a draft PR. No plan dossier.
 - [wrap-session](rituals/wrap-session.md) — Closes a coding session: safety checks, ticket finalize, KB harvest, voice capture, worktree teardown.
 - [kb-ticket](rituals/kb-ticket.md) — Manages tickets as markdown files in your KB — no external tracker, no third-party connector, just mindmeld's own plane and git.
 - [pr-review](rituals/pr-review.md) — Human-in-the-loop code review — PR or self-review mode, findings by severity, nothing posted or applied without confirmation.

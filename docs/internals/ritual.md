@@ -2,8 +2,8 @@
 
 ## What it is
 
-`internal/ritual` is the domain organ behind the ritual protocol: spawn-session and
-wrap-session modeled as event-sourced runs rather than choreography trapped in skill
+`internal/ritual` is the domain organ behind the ritual protocol: spawn-session,
+wrap-session, hotfix-session, and ideation-session modeled as event-sourced runs rather than choreography trapped in skill
 prose. A run's state is a pure fold (`Fold`) over an append-only event log; mutating
 it is a pure, deterministic `Apply` that refuses an invalid or out-of-order command
 with a typed error, never a panic and never a partial write. Everything I/O-shaped —
@@ -19,8 +19,7 @@ even in a comment describing behavior.
 
 ### Versions are law, and a run finishes under the one it started with
 
-`Definitions` returns every version this build ships, across both spawn-session and
-wrap-session; `DefinitionFor` looks one up by kind and version. Phase order within a
+`Definitions` returns every version this build ships, across every kind; `DefinitionFor` looks one up by kind and version. Phase order within a
 `Definition` is total — no toggling, no reordering — so any structural change (a new
 gate, a changed evidence schema, a different required/optional artifact split) bumps
 `Definition.Version` and lands as a NEW value rather than an edit to an old one. Prior
@@ -32,17 +31,67 @@ it is refused as `unsupported_definition`. Resumable, not startable: an in-fligh
 finishes under the rules it actually started with, while a fresh run always lands on
 the current shape.
 
-Three versions have shipped so far. v1 is the bare rule: any non-empty, non-null
+Three versions have shipped for spawn-session and for wrap-session. v1 is the bare rule: any non-empty, non-null
 evidence body satisfies a gate regardless of shape, and no artifact is required — a v1
 run has to keep behaving exactly as it always did, since resuming it is the entire
 point of keeping it around. v2 replaced that with real, typed evidence schemas and a
 required/optional split on each phase's artifacts, closing the hole where a bare
-string `"done"` satisfied even the destructive teardown phase. v3 (wrap-session
-only — spawn-session has no v3) changed only finalize's evidence schema again, adding
+string `"done"` satisfied even the destructive teardown phase. v3 is where the two
+kinds part ways.
+
+wrap-session's v3 changed only finalize's evidence schema again, adding
 `EvidenceField.RequiredWhen` — see below — so `{"handle": "", "status": "done"}` can no
 longer clear a gate whose entire job is confirming a ticket was finalized, while still
 giving a legitimately ticketless wrap a real door through rather than a stricter wall
 with no ticketless path at all.
+
+spawn-session's v3 is current, with the same phase ids, titles, gates and order as v2.
+Two phases changed. The open phase's evidence went from `branch-state/v1` (a branch, an
+optional ticket and worktree, all on the driver's word) to `branch-state/v2`, which
+requires the worktree and the directory the host session is working from, and is checked
+against git — see "Open-phase isolation" below. That closes a run on the main checkout
+declaring `isolated-workspace`, submitting any string and advancing, and the sharper
+case where the worktree existed on the right branch while the live session was still
+bound to main. The dossier's approval gate gained evidence (`adr-coverage/v1`), so a
+plan with no ADRs has to say why it has none — see "Approval evidence" below.
+
+v2 is deprecated, resumable and no longer startable, and it differs from v1 in one way
+that matters: it keeps chunk state. `Definition.KeepsChunkState` is that property.
+`checkChunkStateSupported` used to read "chunk state is a feature of the current
+version" off `Definition.Deprecated`, which was true while v2 was current; deprecating v2 as it
+stood would have refused `chunk.declare` on every v2 run in flight, and v2's execute
+gate already enforces a declared chunk graph. So chunk support is a property of the
+definition, set on spawn-session v2 only, and the check refuses a definition that is
+`Definition.Deprecated` without `Definition.KeepsChunkState`. The zero value keeps the old meaning for every other definition (v1
+still refuses the chunk verbs). A fresh start lands on v3; an explicit `def_version: 2`
+is `unsupported_definition`, the same as v1.
+
+### Ideation-session: gates that protect a conversation
+
+Ideation-session is the first kind with no worktree, no diff, and no dossier, so its
+definition (`definitions_ideation.go`) is where the protocol's assumptions about coding
+sessions would have shown up. None did: it needed a phase table and one capability row.
+Its v1 starts with real evidence schemas, because the legacy "any body" rule only ever
+existed for runs that predate them.
+
+- **Recall is its own phase, ahead of probe.** The gate is what makes the session
+  KB-backed: probing cannot begin until the run records what was searched. Its
+  `outcome` separates `nothing-relevant` from `degraded`, so an unreliable search can't
+  pass for a silent KB.
+- **Probe's evidence is the scope, and scope only approves it.** An approval gate takes
+  no evidence, so whatever the person signs off has to be on the run already. A change
+  they ask for at that gate is a blocker with a question whose answer carries the new
+  wording, which keeps the amendment in the journal too.
+- **Nothing is required to be written before the approval.** The first artifact any
+  phase requires is emit's.
+- **Emit requires an `adr` on both outcomes and a `ticket` on neither.** The reasoning
+  is the part that is lost if nobody writes it, including when the answer is not to
+  build. A ticket can't be required because one held in an external tracker has no ref
+  this server resolves; the evidence's `tickets` list is required instead.
+- **No phase admits chunk work**, so a run of this kind cannot schedule implementation.
+
+One run emits several tickets, which is why `ticket` is a plural artifact kind: each is
+a separate thing, not a revision of the one before.
 
 ### The coordinate: kind lives in the filename, not a path segment
 
@@ -62,6 +111,33 @@ is a compile error, since both are just `filepath.Dir` walks over a string. Keep
 kind in the filename instead means the directory depth never changes between the
 legacy bare shape and the current kind-qualified one, so neither function ever has
 to.
+
+Sharing a branch is the default for two kinds, with one exception. `ExclusiveKinds`
+names spawn-session and hotfix-session as unable to hold a run at the same
+`(project, branch)`, because both open the work on it: two runs would each claim the
+one worktree and the one `_plan` link, and wrap-session would have two openers to
+inherit from. `Create` enforces it under the same coordinate lock as the same-kind
+check, so two racing starts can't both win, and reports the occupant through
+`ErrRunExists`, which `internal/mcp` already turns into `run_conflict` with `kind`
+among the mismatched fields. A wrapped run still occupies the branch until it's
+archived, the same as a same-kind one.
+
+### hotfix-session: the same machinery, fewer phases
+
+hotfix-session was the first kind added after the plane was built, and it needed no new
+gate: five `GateEvidence` phases, two of them reusing spawn-session's evidence schemas.
+Sharing `branch-state/v2` is what gives its open phase the isolation check and the bound
+workspace posture, since `ServesWorkspace` keys on the schema rather than the kind.
+
+The pin phase is `EvidenceField.MustBe` pointed the other way: `red-run/v1` requires
+`passed` to be `false`, so a test that already passes can't stand in for a captured bug.
+No phase sets `PhaseDef.AdmitsChunkWork`, which refuses every chunk verb: a hotfix is one
+change, and one that needs a graph is a spawn-session. No phase requires an artifact,
+because the ticket is the record.
+
+What the plane doesn't hold is that verify reran the command pin recorded. An equality
+check would strand a run whose fix legitimately renamed the test, since phases never
+rewind. Both commands stay on the evidence ledger for a reader to compare.
 
 ### The reference implementation must not go blind to what the real one catches
 
@@ -107,6 +183,135 @@ never finalized by this run — the engine itself refuses to write a status over
 human's drop — so there is no finalize result for `status` to carry back; `outcome`
 says so directly instead of folding it into a field that would otherwise imply a real
 finalize call happened.
+
+### Open-phase isolation: the edge observes, the gate decides
+
+The v3 open phase has to prove two things, and only one of them is observable by the
+engine. *Isolation* — the named path is a linked worktree of this run's repository, on
+this run's branch — the engine can check with read-only git. *Binding* — the host
+session's own working tree is that worktree — only the driver can observe, because only
+it can see its own session.
+
+So `ritual.submit` splits the work at the seam. After the load, replay and revision
+checks and before `Apply`, the MCP edge runs read-only git against the submitted
+`worktree` through an injected `GitReader`, and attaches what it saw to the command as
+`WorkspaceFacts`. `checkWorkspaceIsolated`, the pure gate, compares the evidence to
+those facts and decides: first failure wins, each names one evidence field, and each
+comes back `workspace_not_isolated` with that field in `fields`. The gate never touches
+the filesystem or runs a process. A replayed submission, a malformed body, and a stale
+revision all return before git runs.
+
+The relational facts (is this path the toplevel, is it the main worktree, is the
+session's toplevel the same directory, is `_plan` linked to this run's dossier) are
+computed at the edge with `os.SameFile`, not by comparing strings. A string compare
+refuses a correct submission on a symlinked temp directory (`/var` is `/private/var` on
+macOS) and on a case-insensitive volume; `os.SameFile` asks the filesystem whether two
+names are the same directory. "Bound to this run" is the same idea: the worktree must
+belong to the repository whose main checkout is named for the run's project, sit on a
+branch whose slug is the run's, and have this run's dossier as its `_plan`, so another
+session's worktree fails.
+
+Trust boundary: the server runs git against a driver-supplied path. The server is a
+stdio child of the same user's agent, which already has a shell, so no privilege
+boundary is crossed, but the read is still confined. Absolute paths only, an existing
+directory only, hooks and `fsmonitor` disabled, the git environment variables that
+redirect a repository scrubbed, read-only subcommands, a timeout, and messages scrubbed
+of absolute paths. That's a recorded design decision, not a deferral. Failures that
+aren't the driver's fault (git missing, a timeout, an ownership refusal, git too old
+for `--path-format`) come back `internal`, so the driver doesn't loop on a host
+problem; "not a git repository" is the driver's, and is `workspace_not_isolated`.
+
+Binding stays driver-reported, and we say so plainly: a driver can lie about
+`session_toplevel`. The field exists so an honest driver on a host that can't move its
+own session has to stop and get the move done before it can clear open, instead of
+carrying on from main. "Confirm, don't duplicate" is the same kind of guarantee. With
+`lease: driver` the engine can't tell a leased worktree from one the driver just
+created, so a second worktree beside a leased one still passes the gate; the probe in
+the workspace recipe is the guard.
+
+Where the answer to "how does this host get an isolated workspace" comes from is the
+adapter's stamped manifest, under its `workspace` key (`lease`: the host always leases,
+or the driver confirms-or-creates; `follow`: the driver can move its own session, or
+the user has to). `ritual.start` snapshots it onto the run (`Run.Workspace`, folded from
+seq 1) and `Next` serves the snapshot on the open action. A run is an open commitment,
+and the manifest and `mindmeld.toml` are editable underneath it; re-stamping mid-run
+changes nothing for a run already open. A stamp without the key refuses the start
+(`manifest_unavailable`) rather than guessing a posture.
+
+`Next` types the open action from the snapshot too. On a `follow: user` run it is
+served as `await-user-move`: the same id and the same evidence gate as `run-gate`, but a
+person has to be present to run the host's move, so it `requires` `human-approval` and
+publishes no fallbacks. That is the second place, after `wrap-run`, where the action
+type isn't derived from `Gate.Kind`.
+
+### Approval evidence, and a field that states an absence
+
+An approval gate used to take no evidence: `ritual.approve` carried a gate id and an
+approver. The v3 dossier gate needs "at least one ADR, or a stated reason there are
+none," and that isn't a sibling-field condition `EvidenceField.RequiredWhen` can express. It's a
+ledger condition: required when no `adr` was recorded in this phase, refused when one
+was.
+
+So an approval-gated phase may now declare an `EvidenceSpec`. When it does,
+`ritual.approve` takes an optional `evidence` object, validated against the spec at
+approval time and journaled in the approval's payload. When it doesn't (every v1 and v2
+approval gate), evidence on approve is refused, so those phases behave as they always
+did, and an evidence-less approval fingerprints byte-identically to before
+(`omitempty`), so existing replays keep replaying.
+
+`EvidenceField.StatesAbsenceOf` carries the ledger condition. The field is required
+when no live artifact of that kind was recorded since the phase was entered (the same
+`Run.PhaseEnteredSeq` cut the served resources use), and refused when one was. It's generic,
+not keyed on a schema name, and it's projected onto the wire as `states_absence_of`
+from the very field the validator reads, so the served spec can't drift from what's
+enforced. "Set" means a string whose trimmed content is non-empty; blank, `null` and
+absent are all unset, and `EvidenceField.MinLen` applies to a set value by byte length.
+
+The v3 dossier phase uses it once: schema `adr-coverage/v1`, one field `no_adrs`
+(`EvidenceField.MinLen` 16, states the absence of `adr`). `PhaseDef.Produces` keeps `adr` as not required,
+because the requirement is "an ADR or a reason" and the evidence field is where that
+lives. The human approving the plan is also the one stating why it has no ADRs. Phase
+ids, gates and order are untouched.
+
+The refusal is `gate_unsatisfied` with `fields: ["no_adrs"]`. `ErrGateUnsatisfied`
+grew a field list (`ErrGateUnsatisfied.Fields`) that `refusalOut` copies to the wire;
+it's additive on every evidence refusal, v2's included, and no existing message
+changed.
+
+### Recall records and strict mode
+
+`[ritual.spawn] adr_on_recall_hit` makes the plain rule stricter: once
+`recall.pattern` returned an applicable hit during the run, `no_adrs` is refused and the
+ADR has to be recorded. It's a key because two reasonable repos answer it differently.
+It's snapshotted at start (`RunStartedPayload.ADROnRecallHit`, only for a definition
+that serves ADR coverage) for the same reason the workspace posture is: flipping the
+key mid-run mustn't hand an in-flight dossier a gate it didn't start under, or let a
+run loosen its own gate after a hit.
+
+For the engine to know a hit happened, `recall.pattern` takes an optional `run_id`.
+With one, after a successful recall, the engine journals a `recall-recorded` event: the
+query, the URIs of every hit that wasn't counter-signaled (the recall layer's own
+relevance filter; there is no score floor), and whether recall ran degraded. Recording
+is observation, not a transition. It's legal on any non-wrapped run, in any phase, with
+blockers open or not, and takes no `expected_revision`: the engine appends at the
+current revision and retries once on a race. A bad or wrapped `run_id` fails the
+recording, never the recall; the hits come back with `recorded: false` and a reason.
+
+Recording bumps the revision, because `recall-recorded` is a journaled event. That's why
+`recall.pattern` hands back the post-record `revision`: a driver that keeps using the
+one it read before recalling gets an ordinary `revision_conflict`, and re-reads.
+
+Only v3-and-later runs record, and only until the run passes its ADR-coverage gate. An
+older run gets `recorded: false` with `unsupported_definition`, and a run past the gate
+gets `gate_passed`; neither journal is touched. Recording stops at the dossier gate
+because a recall after it can't change a gate, and the revision bump would only cost
+in-flight chunk verbs a conflict. Only `recall.pattern`
+records; `recall.query` is general KB recall, not the pattern library. The strict check
+counts distinct hit URIs across every record in any phase, so degraded records with no
+hits contribute nothing. Enforcement depends on the driver passing `run_id`; one that
+skips recall is still held to ADR-or-reason, just not to strictness, and that's the
+limit of what the plane can observe. A journal holding `recall-recorded` won't fold
+under a binary that predates the event, same as every new event type.
 
 ### `Create`'s lock covers check-through-publish, and only that
 
@@ -243,6 +448,11 @@ for two seams never supersede anything — so `supersedes` alone can't tell "rev
 recorded chunk, and a revision attempt's report that should replace an earlier one is
 the driver's to mark with `supersedes`.
 
+`ritual.submit` refuses an artifact whose `supersedes` names its own ID or an ID the run
+hasn't recorded (`gate_unsatisfied`). Either edge would hide a live entry from this list
+while the gate still counted it. Updating an entry in place means recording the same ID
+again with no `supersedes`.
+
 Supersession is still ledger-wide and cross-kind, as `Run.LatestArtifact` computes it.
 If it would hide every in-phase entry of a kind (a cycle), that kind is served with
 supersession ignored — a kind the phase holds is never reported empty.
@@ -275,10 +485,22 @@ through the run's artifacts resource, which is still the whole ledger.
 - `FileJournal.Create` holds `lockRunDir`'s lock across its entire legacy-check +
   publish sequence, never as two separate, unlocked steps — proving only that a
   writer taking the lock is coordinated with every other writer that also takes it.
+- `LockCoordinate` waits at most `coordinateLockWait` (10 seconds) for another holder, then
+  returns `ErrCoordinateBusy`, served as `coordinate_busy`. The bound covers the wait, not
+  the hold: an archive copying across devices may hold the lock for longer, and is never
+  cut off.
 - Directory creation ahead of that lock goes through `kbpath.EnsureDir`, never a raw
   `os.MkdirAll` — the confined, symlink-safe primitive `internal/store/fs` already
   uses, so a symlinked intermediate segment can't route a create outside the
   dossier root.
+- A run start or an event is acknowledged only once the directory entries leading to
+  its journal are proven durable. A `FileJournal.Append` that can't prove them refuses
+  before it writes; a `Create` that can't may leave the journal behind, and a retry
+  proves it before reporting it as an existing run.
+- A journal, and every file read from a run's dossier, is opened from the journal's
+  frozen root without following a symlink at any segment, and the type check and the
+  read use that one open file. Why the KB's own reads don't work this way is in
+  `docs/decisions/0005-store-strictness-is-chosen-per-caller.md`.
 - `RunStartedPayload.DraftedRun` is journaled at `ritual.start`, never inferred
   later — a resumed host must be able to answer "did this run mint its own ticket"
   without guessing at `ticket.finalize`'s rewrite-vs-append choice.

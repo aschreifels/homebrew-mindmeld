@@ -20,6 +20,7 @@ mindmeld mine reject <slug> --reason "..."
 mindmeld mine ledger [--session ID] [--outcome O] [--extractor E] [--json]
 mindmeld mine archive [--session ID] [--json]
 mindmeld mine prune [--session ID] [--json]
+mindmeld mine schedule install | uninstall | status [--json] | run
 ```
 
 `--dry-run` is persistent on `mine` itself — every subcommand shares the same
@@ -113,6 +114,43 @@ outcome is `landed`, `promoted`, or `rejected`; a session that gated, came back 
 errored is a verdict on the extractor, not the session, so it's kept for another pass.
 A session resumed after it was mined is also held back, never reclaimed.
 
+## mine schedule
+
+Keeps the review queue fed without you running `mine run`. It is off until you install
+it, and it needs `[mining].local_model`: the agent extractor leaves its work half done
+for a person to finish, so it can't run unattended.
+
+```bash
+mindmeld mine schedule install     # launchd on macOS, a systemd user timer on Linux
+mindmeld mine schedule status      # is it on, and is it working?
+mindmeld mine schedule run         # do one run now
+mindmeld mine schedule uninstall   # stop it and remove every file it added
+```
+
+Each run mines up to `max_sessions` sessions, or as many as it can start within
+`budget`, then stops. It runs only while you are logged in, at low priority. New drafts
+go to `candidates/` and nowhere else; nothing is promoted without you. When a finding
+repeats one you already promoted, the sighting is counted in that article's frontmatter
+and its text is left alone. The run commits its own files to the KB locally and never
+pushes.
+
+It holds back or speaks up in these cases:
+
+| What happened | What it does |
+| --- | --- |
+| `queue_ceiling` candidates await review | pauses until you review some |
+| sessions are waiting but the run mined none (model server down, every session failing) | fails: exit 1, an error in `doctor`, a line at the top of the session-start pulse |
+| `dry_alarm` mined sessions in a row held no finding | the same alarm: the model may be too weak to find anything |
+| it hasn't run for three days, or three intervals if longer | the same alarm |
+| a session is too large for the local model | writes its bundle for the [mine-review](../rituals/mine-review.md) ritual and moves on |
+| a session fails three times | retries it once a day, behind the others |
+
+`install` records your current `PATH` and `XDG_*` settings for the scheduler. Run it
+again after moving `qmd`, `git` or the checkout, or after changing `interval`. On Linux,
+runs stop when you log out unless lingering is on (`loginctl enable-linger`).
+
+The state, log and lock live in `${XDG_DATA_HOME:-~/.local/share}/mindmeld/schedule/`.
+
 ## Output
 
 Report lines are tagged `mine`. A `✓` line is a completed step (`land <slug>
@@ -126,7 +164,8 @@ the local-endpoint fallback to agent when unreachable.
 `[mining]` (min_turns, min_anchors, skip_projects, extractor, local_model,
 local_endpoint, local_num_ctx, archive_dir, archive_subagents, archive_keep_mined) and
 `[mining.recurrence]` (enabled, threshold, collection, patterns_collection, refresh,
-timeout) — see [config.md#mining](../config.md#mining). `mine review`'s surfacing
+timeout) and `[mining.schedule]` (interval, max_sessions, budget, queue_ceiling,
+dry_alarm) — see [config.md#mining](../config.md#mining). `mine review`'s surfacing
 threshold and auto-promotion come from `[sweep.promotion]` — see
 [config.md#sweep](../config.md#sweep).
 

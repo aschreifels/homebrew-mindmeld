@@ -118,22 +118,22 @@ repairs name the actual source: set `[install].adapter` to a supported harness,
 set `[install].adapters` to supported distinct names, or pass a supported
 `--adapter`. Reinstalling cannot repair an invalid selection. Invalid selected
 native layouts report their own key or environment repair rather than falling back
-to another harness's paths. Relative skills directories and HOME itself are rejected;
+to another harness's paths. Relative skills directories, HOME itself and directories above it are rejected;
 their repair names `[adapters.<name>.install].skills_dir`, allows an absolute path
-or a path beginning with `~/`, and explicitly excludes HOME itself.
+or a path beginning with `~/`, and explicitly excludes HOME and the directories above it.
 
 Full symptom/cause/fix writeup, including the migration: [Troubleshooting](../troubleshooting.md).
 
 ### Skill and hook ownership
 
 Each adapter skill (`spawn-session`, `wrap-session`, `kb-ticket`, `voice-distill`,
-`pr-review`, `mine-review`) and the pulse hook get one of four states:
+`pr-review`, `mine-review`, `hotfix-session`, `ideation-session`) and the pulse hook get one of four states:
 
 | State | Meaning | Severity |
 |---|---|---|
 | linked to checkout | a symlink resolving to `<repo>/skills/<name>` | OK |
 | linked elsewhere | a symlink, but to a different target — another sync system got there first | warn, repair: `mindmeld update` |
-| installed as a real path | a real file or directory, not a symlink — `--copy`'s normal shape, a supported posture | warn, repair: `mindmeld update` (or `mindmeld update --copy` for a copy install) |
+| installed as a real path | a real file or directory, not a symlink. `--copy`'s normal shape | OK as `… installed as a current copy` when its content matches the checkout; otherwise warn, repair: `mindmeld update` (or `mindmeld update --copy` for a copy install) |
 | missing or dangling | nothing there, or a symlink whose target is gone | error, repair: `mindmeld update` |
 
 The real-path repair carries the `--copy` alternative because a plain `update` re-links a
@@ -150,7 +150,7 @@ For `oh-my-pi`, doctor checks `extensions/mindmeld/index.ts` and its sibling
 `mindmeld.json` under the active native agent directory. Healthy lines read
 `Oh My Pi pulse extension linked to checkout` and `Oh My Pi pulse config current`.
 Missing/dangling extension or missing/stale config is an error in `auto`, a warning
-in `print`/`off`; print-mode repairs are manual instructions from `mindmeld update`.
+in `print`, and an OK line ending `— hooks off (per config)` in `off`; print-mode repairs are manual instructions from `mindmeld update`.
 Neither opt-out mode removes previously installed wiring.
 
 For `claude-code`, the `SessionStart` entry in `~/.claude/settings.json` follows
@@ -160,7 +160,7 @@ For `claude-code`, the `SessionStart` entry in `~/.claude/settings.json` follows
 |---|---|---|---|
 | `auto` (or unset) | `✗ [doctor/claude-code] settings.json SessionStart hook not wired — run 'mindmeld update'` | error | `mindmeld update` |
 | `print` | `− [doctor/claude-code] settings.json SessionStart hook not wired — wire the SessionStart hook by hand — 'mindmeld update' prints the snippet in print mode` | warn | paste the snippet |
-| `off` | `− [doctor/claude-code] settings.json SessionStart hook not wired` | warn | none — the configured state |
+| `off` | `✓ [doctor/claude-code] settings.json SessionStart hook not wired — hooks off (per config)` | OK | none, this is the configured state |
 
 The same split as the MCP registration below: an opt-out you configured must not turn the
 machine red.
@@ -203,7 +203,9 @@ archive's own contents (reclamation can legitimately drain it to empty). Four st
 (the third and fourth split on the grace described below): no
 live sessions and no stamp (OK, nothing to archive); live sessions and no stamp (error —
 this machine has never swept, real data loss in progress); stamp at or after the newest
-live session (OK, swept, with totals); stamp behind the newest live session (warn, N
+live session (OK, swept, with totals); a stamp that exists but is unreadable, records no
+sweep time, or is dated more than a minute in the future (warn, `session archive stamp
+… — last sweep time unknown`, repaired by `mindmeld mine archive`); stamp behind the newest live session (warn, N
 sessions newer). A spool configured outside `$HOME` is a separate error — the mining
 ledger can't record a path it can't express `~`-relative. Any unreadable spooled entry
 adds its own warn line.
@@ -221,6 +223,20 @@ couldn't clear it anyway. Those ride the OK line as a suffix instead of a warnin
 The warn counts missed sessions only. `min_idle = "0"` turns the grace off: every newer
 session is missed, as before the grace existed. See [config.md#mining](../config.md#mining).
 
+### Scheduled mining
+
+One line on [`mine schedule`](mine.md#mine-schedule). Off is fine and says so. Once
+installed, it is an error when mining isn't happening: the scheduler dropped the job, the
+installed command is gone, `local_model` was unset, no run for three days, a run that
+mined nothing with sessions waiting, or `dry_alarm` mined sessions in a row with no
+finding. It is a warning when runs are paused on a full review queue, or when the
+installed command or interval no longer matches the current one.
+
+```text
+✓ [doctor] scheduled mining off (opt in with 'mindmeld mine schedule install')
+✗ [doctor] scheduled mining mined nothing 12m ago with 4 session(s) waiting: local model unreachable at http://localhost:11434
+```
+
 ### Guide freshness
 
 `doctor` compares the guide copy stamped into your KB (`{kb.root}/docs/mindmeld/`)
@@ -233,11 +249,21 @@ the KB root resolves. Lines it can print:
 | `✓ [doctor] docs current in <kb>/docs/mindmeld (N pages, <version>)` | every page carries the marker and matches this build byte-for-byte | — |
 | `− [doctor] docs missing from <kb>/docs/mindmeld (N of M) — run 'mindmeld update'` | pages were never stamped (a KB that predates the guide) | `mindmeld update` |
 | `− [doctor] docs stale in <kb>/docs/mindmeld (N page(s) stamped <old>, running <new>) — run 'mindmeld update'` | the stamped marker names an older version than the binary you're running | `mindmeld update` |
-| `− [doctor] docs locally modified: N page(s) in <kb>/docs/mindmeld are not mindmeld-managed — delete them to receive the shipped pages` | a page lost its `mindmeld_managed` marker — it's yours now, and the engine won't overwrite it | delete the file |
+| `− [doctor] docs locally modified: N page(s) in <kb>/docs/mindmeld are not mindmeld-managed — delete the edited guide pages in <kb>/docs/mindmeld, then run 'mindmeld update'` | a page lost its `mindmeld_managed` marker. It's yours now, and the engine won't overwrite it | delete the file, then `mindmeld update` |
 | `− [doctor] docs orphaned: N page(s) in <kb>/docs/mindmeld are no longer shipped — run 'mindmeld update'` | a marked page whose topic no longer exists upstream; `update` prunes it | `mindmeld update` |
-| `− [doctor] <kb>/.mindmeld/schema.toml does not exclude "docs" from [scope].exclude_dirs — mindmeld lint will gate the guide pages; add "docs" to that list` | your KB forked its lint schema before the shipped one excluded `docs` | one-line edit to your fork |
-| `− [doctor] <kb>/docs/mindmeld is not gitignored — mindmeld sync refuses a dirty tree; add "docs/mindmeld/" to <kb>/.gitignore` | your KB's `.gitignore` predates the guide being made machine-local — the stamped copy lands untracked, and `mindmeld sync` refuses any dirty tree | add `docs/mindmeld/` to `<kb>/.gitignore` |
+| `− [doctor] <kb>/.mindmeld/schema.toml does not exclude "docs" from [scope].exclude_dirs — mindmeld lint will gate the guide pages — add "docs" to [scope].exclude_dirs in <kb>/.mindmeld/schema.toml` | your KB forked its lint schema before the shipped one excluded `docs` | one-line edit to your fork |
+| `− [doctor] <kb>/docs/mindmeld is not gitignored — mindmeld sync refuses a dirty tree — add "docs/mindmeld/" to <kb>/.gitignore` | your KB's `.gitignore` predates the guide being made machine-local, so the stamped copy lands untracked and `mindmeld sync` refuses the dirty tree | add `docs/mindmeld/` to `<kb>/.gitignore` |
 | `− [doctor] docs not shipped with this install (ring: <root>) — upgrade mindmeld` | a checkout or package that predates the guide — informational, never a failure | upgrade |
+
+One more line covers the rest of the KB's `.gitignore`, on a KB that is in git. `init`
+and `update` stamp that file only when it's absent, so a pattern a later release ships
+never reaches an older KB:
+
+`− [doctor] <kb>/.gitignore is missing N shipped line(s): <patterns> — add them to that file
+and commit it; to decline one, add it commented out`
+
+A pattern your own rules already cover isn't listed. If the file is absent altogether, the
+line says so and the repair is `mindmeld update`, which stamps it.
 
 Before the first install the three `run 'mindmeld update'` repairs say `run 'mindmeld init'`.
 Several can print in the same run (stale pages plus one orphan, say); missing is
@@ -257,7 +283,7 @@ prints nothing, and so does one that is absent, unreadable or doesn't parse —
 | `− [doctor] [mining.recurrence] reindex_timeout has moved to [reindex] timeout — the value here is ignored ([reindex] timeout already set — old key is ignored) — edit mindmeld.toml by hand, or run 'mindmeld update --config'` | the same, with the new key already set too — the old line is dead weight | the same |
 | `− [doctor] <key> is no longer read — remove it — edit mindmeld.toml by hand, or run 'mindmeld update --config'` | the file sets a key no release reads any more | the same |
 | `− [doctor] [mining.recurrence] reindex_timeout has moved to [reindex] timeout — the value here is ignored — edit mindmeld.toml by hand` | the same move, written in a shape `update --config` declines to rewrite (anything but a single-line `key = value` under its own `[table]` header) | edit the file — the `--config` clause is dropped rather than promise a rewrite that would refuse |
-| `✓ [doctor] config: 4 newer key(s) unset, defaults in force — [reindex] timeout (10m), [install] mcp (auto), [execution] record_executor (true), [defaults] dossier_archive_dir (<dossier_dir>-archive)` | informational, never a warning: keys added since v0.4.0 that the file doesn't set, each with the default in force | none — set one only to change it |
+| `✓ [doctor] config: 5 newer key(s) unset, defaults in force — [reindex] timeout (10m), [install] mcp (auto), [execution] record_executor (true), [defaults] dossier_archive_dir (<dossier_dir>-archive), [recall] pattern_limit (10)` | informational, never a warning: keys added since v0.4.0 that the file doesn't set, each with the default in force | none — set one only to change it |
 
 The repair names the file actually loaded, so a legacy `spawn.toml` reads `edit spawn.toml
 by hand`. A `MINDMELD_KB` instance with no config file has nothing to read, so this check
@@ -296,6 +322,12 @@ takes the reinstall repair, `run 'mindmeld update'`). Once that file
 classifies as readable, `doctor` goes further than presence: it parses the manifest and
 diagnoses what it says about this host, before a session ever declares a chunk graph.
 
+A Claude Code manifest that claims `follow: self` is also held to it. With
+`[defaults] worktree_dir` inside `permissions.additionalDirectories` the line is
+`✓ [doctor/claude-code] worktree_dir allowed in <settings> — sessions follow their own
+worktree`; without it, a warning that the manifest claims `follow: self` but the
+settings file does not allow `worktree_dir`, repaired by `mindmeld update`.
+
 Three diagnostics, each reading the resolved KB routing policy
 (`policy/chunk-routing.md`, or the engine defaults when nothing is configured) and
 `[adapters.<name>.execution.classes]` alongside that adapter's manifest:
@@ -318,9 +350,9 @@ Three diagnostics, each reading the resolved KB routing policy
 - **The no-per-child collapse.** When the manifest declares `per_child_class: false`,
   every delegated chunk actually runs as the one class its `classes` list names,
   whatever class its own request preferred — `Manifest.Validate` requires exactly one
-  class in this state, so there is no ambiguity about which. One warn line, naming that
-  class and its `[adapters.<name>.execution.classes]` mapping when one exists — a cost decision, not a
-  fault, the same severity the existing per-class collapse below already uses. Silent
+  class in this state, so there is no ambiguity about which. One line, naming that
+  class: OK when `[adapters.<name>.execution.classes]` maps it, since that is a cost decision
+  and not a fault; a warning with the table edit as its repair when it doesn't. Silent
   when the manifest can't delegate at all (`children: false`), or when it CAN select a
   class per child — there is nothing to collapse in either case.
 - **What this cannot tell you.** No line, by design: a chunk's own required
@@ -348,7 +380,7 @@ harnesses may map the same portable class to entirely different native executors
 | State | Meaning | Severity |
 |---|---|---|
 | mapped | a distinct entry in that adapter's class table | OK |
-| collapsed | multiple classes share the executor; a deliberate cost decision, not a fault | warn; edit `[adapters.<name>.execution.classes]` |
+| collapsed | multiple classes share the executor; a cost decision, not a fault | OK, naming the classes that share it |
 | unmapped | delegated execution uses the host default, recording a blank executor ID | warn; add entries to that adapter's table |
 
 A fresh install with no class mappings reports unmapped classes, never an error.
@@ -368,7 +400,9 @@ Repairs name the exact adapter table. Claude suggestions are `haiku`, `sonnet`,
 and `opus` when they do not collapse existing mappings. OMP has no manufactured
 class defaults: map native agent-definition names and configure their models via
 agent frontmatter or `task.agentModelOverrides`, not provider/model IDs in
-Mindmeld. `[execution].record_executor` stays global. See the worked setups in
+Mindmeld. For OMP, doctor also warns when a mapped name is neither a bundled
+agent nor defined in the agent directory's `agents/` or this directory's
+`.omp/agents/`. An extension package can supply agents doctor does not see. `[execution].record_executor` stays global. See the worked setups in
 [Adapters](../adapters.md) and [Configuration](../config.md#execution).
 
 This check alone cannot tell you whether the checked adapter can actually
@@ -389,7 +423,7 @@ The shared check, before the harness-local blocks, names the served `mindmeld mc
 surface from pure data — no server started, no network:
 
 ```text
-✓ [doctor] mcp: 21 tools, 12 resources, spawn-session v1 (deprecated, resume-only) + spawn-session v2 + wrap-session v1 (deprecated, resume-only) + wrap-session v2 (deprecated, resume-only) + wrap-session v3, protocol 2026-07-28…2024-11-05
+✓ [doctor] mcp: 21 tools, 12 resources, spawn-session v1 (deprecated, resume-only) + spawn-session v2 (deprecated, resume-only) + spawn-session v3 + wrap-session v1 (deprecated, resume-only) + wrap-session v2 (deprecated, resume-only) + wrap-session v3 + hotfix-session v1, protocol 2026-07-28…2024-11-05
 ```
 
 Tool count, resource count (resources plus resource templates), every embedded ritual
@@ -421,7 +455,7 @@ matrix is:
 |---|---|---|---|---|---|---|
 | `auto` | OK | warn | **error** | **error** | warn | nonzero on either error |
 | `print` | OK | warn | warn | warn | warn | 0 |
-| `off` | warn | warn | warn | warn | warn | 0 |
+| `off` | OK | warn | OK | warn | OK (`explicitly disabled`) | 0 |
 
 Missing and unreadable are the two errors under `auto`, not warns, and either flips
 `doctor`'s exit code the same way an unsupported adapter or a missing skill does.
@@ -438,6 +472,10 @@ that Mindmeld MCP tools are unavailable in `oh-my-pi`; `init` and `update` leave
 the registration byte-identical rather than re-enabling or re-pointing it.
 Re-enable Mindmeld in OMP's native configuration to use those tools, then run
 `mindmeld update --adapter oh-my-pi` if its command or binding needs repair.
+
+Doctor also reads `.omp/mcp.json` and `.omp/.mcp.json` in the directory it runs
+in. OMP ranks a `mindmeld` entry there above the user registration, so one with a
+different command or binding is a warning naming the file.
 Neither `mcp = "auto"` nor a targeted update overrides the disablement. Claude's
 registration is independent.
 
@@ -453,8 +491,12 @@ rewriting a file it can only partly parse.
 Two things degrade this table rather than replacing it. `[install].mcp = "off"` reports
 one line carrying both the policy and what is actually on disk —
 `mcp registration: off (per config) — not registered`, or `— registered with <adapter>`,
-or the unreadable line above — and never fails the run: every observed state is a warn
-under `off`, because an opt-out the adopter configured must not turn their machine red. Reporting the observed state alongside the
+or the unreadable line above — and never fails the run, because an opt-out the adopter
+configured must not turn their machine red. Only an entry pointing somewhere unexpected, a
+surface that can't be read, or the ticketing case below warns. When nothing is registered
+and `[project_management].provider` is `kb` (the default), the line adds that
+spawn-session, wrap-session and kb-ticket have no ticket verbs in that harness, and how to
+get them back. Reporting the observed state alongside the
 policy is the point, because "off and registered by hand" and "off and absent" are
 different situations and a line that only echoed the policy couldn't tell them apart.
 `[install].mcp = "print"` runs the same classification but degrades BOTH errors to warns:
@@ -494,6 +536,7 @@ nothing to summarize.
 `[adapters.<name>.install]` (skills_dir, hooks, mcp),
 `[adapters.<name>.execution.classes]` and legacy `[execution.classes]`,
 `[mining].archive_dir`, `[mining].min_idle` (the archive check's active-session grace),
+`[mining].local_model`, `[mining.schedule]` (the scheduled-mining check),
 `[mining.recurrence]` (the scoped-collection names) — see
 [config.md#kb](../config.md#kb), [config.md#install](../config.md#install),
 [config.md#execution](../config.md#execution),

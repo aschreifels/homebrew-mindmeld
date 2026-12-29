@@ -114,10 +114,19 @@ Shared conventions for session-opening tooling (spawn-session and friends).
 | --- | --- | --- | --- | --- |
 | `branch_prefix` | string | **required** | none | spawn-session, for every branch name it cuts |
 | `base_branch` | string | optional | `"main"` | spawn-session (branch point), wrap-session (merge-back check) |
-| `worktree_dir` | path | optional | none | spawn-session, when creating a new worktree |
+| `worktree_dir` | path | optional | none | spawn-session, when creating a new worktree; `init`/`update` also allow it in Claude Code's settings, see below |
 | `dossier_dir` | path | optional | none | spawn-session, when creating a session's plan dossier |
 | `dossier_archive_dir` | path | optional | `<dossier_dir>-archive`, a sibling of the resolved dossier root | `ritual.archive` (the mcp plane), as the root a wrapped dossier is moved to |
 | `projects_dir` | path | optional | none | spawn-session, to target the durable main checkout (e.g. editor-open links in dossier docs) |
+
+With the `claude-code` adapter, `init` and `update` add `worktree_dir` to
+`permissions.additionalDirectories` in `~/.claude/settings.json`, so a session can
+`cd` into a worktree it just created. That also lets Claude Code read the files under
+it without prompting. The write follows `[install].hooks` (`print` shows the line to
+add, `off` writes nothing), backs the file up first and never removes an entry. A
+relative path, `/`, HOME, or a directory containing HOME is never allowed. Where the
+entry can't be there, the adapter manifest is stamped `follow: user` and you move the
+session yourself.
 
 `worktree_dir`, `dossier_dir`, and `projects_dir` have no engine-level fallback
 — when omitted, the skill that needs one applies its own built-in convention
@@ -137,6 +146,11 @@ root that overlaps `dossier_dir` in either direction. See
 `docs/internals/ritual.md` for why that separation is what makes archival
 release a run's (project, branch) coordinate for reuse, and
 `docs/commands/mcp.md`'s `ritual.archive` entry for the verb itself.
+
+Keep `dossier_dir` on a local disk. A ritual step is reported as saved only once
+its directory is proven written, so a network mount that can't sync directories
+makes every ritual fail with a sync error. Symlinks inside `dossier_dir` aren't
+followed; `dossier_dir` itself can be one.
 
 ## `[project_management]`
 
@@ -208,7 +222,8 @@ Per-adapter `skills_dir` overrides accept an absolute path or a leading `~/`,
 expanded against HOME only when the layout is used. The config file keeps the
 original portable value; init/update never write the expanded path back.
 Relative paths, including unexpanded shell-style `$HOME/...` strings, and
-paths resolving to HOME itself (including `~` and `~/`) are rejected before
+paths resolving to HOME itself (including `~` and `~/`) or to a directory above
+it are rejected, symlinks and other aliases included, before
 writes with a repair naming the per-adapter config key.
 
 The obsolete shared `install.skills_dir` remains usable only by the resolved
@@ -281,6 +296,16 @@ turns a session into candidate drafts.
 | `recurrence.patterns_collection` | string | optional | `""` | the qmd similarity adapter, the qmd collection to search for sightings of an already-PROMOTED pattern — `""` resolves to `{kb-basename}-patterns`. Without this second collection a promoted pattern is searchable but never searched: its recurrence count would restart at 1 the moment it left `candidates/`. `init` registers it alongside the candidates one, honoring an override the same way |
 | `recurrence.refresh` | bool | optional | `true` | the qmd similarity adapter, whether to reindex once per invocation before that invocation's first search (`mine run`, `mine land`, and `sweep land` alike) — note `qmd update` is global, so this touches every registered collection, not only the candidates one |
 | `recurrence.timeout` | duration string | optional | `"60s"` | the qmd similarity adapter, the ceiling for one `qmd query` — the wait for the shared lock included, capped at a quarter of the budget so a contended wait still leaves time to run the query, parsed with `time.ParseDuration` |
+| `schedule.interval` | duration string | optional | `"1h"` | `mine schedule install`, how often the system scheduler starts a run; minimum `5m`. It is written into the scheduler at install, so reinstall after changing it — `doctor` says so when the two differ |
+| `schedule.max_sessions` | int | optional | `5` | `mine schedule run`, the most sessions one run mines. A session refused as too large for the model doesn't count |
+| `schedule.budget` | duration string | optional | `"20m"` | `mine schedule run`, how long a run keeps starting sessions; minimum `1m`. The session in flight may finish, and the whole run is cut off at twice this |
+| `schedule.queue_ceiling` | int | optional | `20` | `mine schedule run`, mines nothing while this many candidates await review. Counts what `mine review` lists, so swept patterns below `review_min` are left out |
+| `schedule.dry_alarm` | int | optional | `10` | `doctor`, `mine schedule status` and the pulse, how many mined sessions in a row may yield no finding before it is reported as a failure |
+
+The `schedule.*` keys tune scheduled mining and never turn it on: only
+`mindmeld mine schedule install` does, and it refuses without a `local_model`.
+Scheduled runs always use the local extractor, whatever `extractor` says. See
+[mindmeld mine](commands/mine.md#mine-schedule).
 
 `doctor`'s session-archive check uses the same `min_idle` as its grace: a session newer
 than the last sweep counts as missed only once it has been quiet this long. A newer
@@ -431,6 +456,27 @@ lock note above; this section documents the verb's own knobs.
 | key | type | required | default | who reads it |
 | --- | --- | --- | --- | --- |
 | `timeout` | duration string | optional | `"10m"` | `mindmeld reindex`, the ceiling for the whole reindex — the wait for the index's own serialization and the work it protects (`qmd update` plus every `qmd embed`) share this one budget — an empty or unparseable value falls back to the default rather than refusing to run; `--no-wait` replaces waiting for the lock with a single non-blocking attempt instead |
+
+## `[recall]`
+
+Config for the MCP verb `recall.pattern` (`internal/recall`): how much of the
+pattern library one answer carries.
+
+| key | type | required | default | who reads it |
+| --- | --- | --- | --- | --- |
+| `pattern_limit` | int | optional | `10` | `recall.pattern`, the most patterns returned when the caller passes no `limit` of its own — a negative value means no limit |
+| `pattern_min_score` | float | optional | `0` | `recall.pattern`, the score a pattern must exceed when the call carries a query — a pattern that shares a requested context tag is kept whatever its score |
+
+A score is qmd's own, from 0 to 1. Zero means qmd did not rank the pattern
+for that query at all: it reranks a fixed number of candidates, and anything
+it considered scores above zero. So the default leaves out only the unranked.
+Raise `pattern_min_score` with care, because qmd blends a hit's position into
+its score. Scores compare within one answer, not between two, and the best hit
+scores high even when nothing in the library fits.
+
+Both keys are defaults, not walls. A caller widens one call with `limit` and
+`include_unranked`, and every answer counts what it left out. See
+[mindmeld mcp](commands/mcp.md#the-tool-surface).
 
 ## Moved and removed keys
 
@@ -644,6 +690,18 @@ An omitted `[mcp]` table is the common case and changes nothing:
 `mindmeld mcp` always serves the full tool surface `Surface()` reports, regardless of
 whether this table is present.
 
+## `[ritual.spawn]`
+
+spawn-session's policy knobs. The one key today makes the dossier's ADR
+coverage statement stricter: a plan with no ADRs normally states why in
+`no_adrs`, and with this on that statement is refused once a `recall.pattern`
+call during the run returned an applicable hit — the hit is a reason to record
+an ADR, not to explain one away.
+
+| key | type | required | default | who reads it |
+| --- | --- | --- | --- | --- |
+| `adr_on_recall_hit` | bool | optional | `false` | `ritual.start` (spawn-session), snapshotted onto the run; the dossier approval refuses `no_adrs` once `recall.pattern` returned an applicable hit during the run |
+
 ## The KB instance
 
 `mindmeld init` stamps a minimal viable KB at `{kb.root}` — the directory
@@ -715,7 +773,9 @@ policy would just be asking the agent for what it was already going to do, so it
 silent instead. Every render of the section names its own source file, so a reader who
 wants to change the policy always knows exactly which file to edit.
 
-After the files land, `init` runs `git init` plus an initial commit, then
+After the files land, `init` runs `git init` plus an initial commit (in a folder
+that already held files it asks first, and commits only its own; see
+[mindmeld init](commands/init.md#pointing-it-at-an-existing-notes-folder)), then
 `qmd collection add` and `qmd embed` — but only when `qmd` is present on the
 machine; its absence degrades to "note printed, everything else lands."
 
@@ -751,7 +811,7 @@ described in [Adapters](adapters.md#oh-my-pi), defaulting to `~/.omp/agent`.
 Besides the shared config and KB scaffold, the adapter writes:
 
 ```
-{agentDir}/skills/{spawn-session,wrap-session,kb-ticket,voice-distill,pr-review,mine-review}
+{agentDir}/skills/{spawn-session,wrap-session,kb-ticket,voice-distill,pr-review,mine-review,hotfix-session,ideation-session}
 {agentDir}/hooks/kb-pulse.sh
 {agentDir}/extensions/mindmeld/index.ts
 {agentDir}/extensions/mindmeld/mindmeld.json
@@ -784,7 +844,7 @@ This is the complete set of host paths `mindmeld init` may write under the
 
 ```
 ~/.config/ai/mindmeld.toml            # stamped; confirms before overwriting an existing file
-~/.claude/skills/{spawn-session,wrap-session,kb-ticket,voice-distill,pr-review,mine-review}
+~/.claude/skills/{spawn-session,wrap-session,kb-ticket,voice-distill,pr-review,mine-review,hotfix-session,ideation-session}
                                        # symlinks → the repo (falls back to --copy if needed)
 ~/.claude/hooks/kb-pulse.sh            # symlink → the repo
 ~/.claude/settings.json                # SessionStart hook entry, merged in
