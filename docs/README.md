@@ -45,6 +45,7 @@ actually reach for.
 - [mindmeld host](commands/host.md) — Print this machine's stable identity
 - [mindmeld docs](commands/docs.md) — Read the mindmeld guide from your terminal or your KB
 - [mindmeld mcp](commands/mcp.md) — Serve the ritual/ticket/recall control plane over MCP
+- [mindmeld uninstall](commands/uninstall.md) — Take mindmeld off this machine, keeping your knowledge base
 
 ## Reference
 

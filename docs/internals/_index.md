@@ -69,4 +69,5 @@ isn't in the repository; `tests/unit/codedocs/citations_test.go` holds that line
 | `internal/sync` | documented at the symbol |
 | `internal/ticket` | documented at the symbol |
 | `internal/tui` | documented at the symbol |
+| `internal/uninstall` | documented at the symbol |
 | `internal/update` | documented at the symbol |
